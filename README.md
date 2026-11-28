@@ -16,7 +16,7 @@ Sound starts when you tap **Start shift**. Use **SND** or **M** to turn it on or
 
 ## Host on Vercel
 
-The Vercel project is `tesla-semi-sim`. `vercel.json` runs `scripts/project/build` and serves `dist/`. The build copies only the game assets, so project instructions and tests are not public web files. No package install or framework is required. Run `make build` to check the package locally.
+The Vercel project is `tesla-semi-sim`. `vercel.json` runs `scripts/project/build` and serves `dist/`. The build copies only the game assets, so project instructions and tests are not public web files. No package install or framework is required. Run `make build` to check the package locally. The deployed game installs a service worker, so it launches from the home screen without network, and `vercel.json` sets a strict Content-Security-Policy. If you edit the import map in `index.html`, the build prints the new hash to put in `vercel.json`.
 
 ## Controls
 

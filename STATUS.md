@@ -60,6 +60,7 @@ Play in landscape on an iPhone or iPad, then on a Galaxy S24. Listen under load 
 | Hosted original cockpit and touch behavior | Browser smoke test from PR #3 | Passed before the sound update |
 | Original public assets and publication boundary | Unauthenticated HTTPS reads, SHA-256 comparisons, and denied-path checks | All five game assets matched the original build; root returned 200; project files returned 404 |
 | Deployment package | `make build` and Vercel CLI dry run | Five public assets; seven required upload files; no dependency install |
+| Offline install and security headers | Built `dist/` served locally with the `vercel.json` headers in headless Chrome; server stopped and network offline, then reload | Zero CSP violations; an injected inline script is blocked; all shipped files precached; offline reload plays; manifest has no errors or installability errors; `node tests/cockpit.test.js` passes against source and against `dist/`. Not yet checked on iOS Safari |
 
 ## Test handoff
 

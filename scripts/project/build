@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p dist/vendor/three
-cp index.html sim.js manifest.webmanifest icon.png dist/
-cp vendor/three/three.module.min.js vendor/three/three.core.min.js vendor/three/LICENSE dist/vendor/three/
+# Ship only the game: the page, every root module, Three.js and any assets. Modules come and go with the game,
+# so the copy takes whatever exists; build.mjs then precaches exactly what landed in dist/.
+rm -rf dist
+mkdir -p dist/vendor
+cp index.html manifest.webmanifest icon.png ./*.js dist/
+cp -R vendor/three dist/vendor/
+if [[ -d assets ]]; then cp -R assets dist/; fi
+node scripts/project/build.mjs dist

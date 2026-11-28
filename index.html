@@ -13,6 +13,11 @@
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
 <link rel="modulepreload" href="vendor/three/three.core.min.js">
 <title>Tesla Semi Sim</title>
+<script>
+// Offline install. Only from a web host: service workers do not run from file:.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)))
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(error => console.warn('Offline install unavailable:', error)));
+</script>
 <style>
   :root { --red: #e82127; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
