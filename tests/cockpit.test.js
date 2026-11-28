@@ -4,11 +4,28 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync } = require('node:fs');
-const { mkdtemp, writeFile, rm } = require('node:fs/promises');
+const { mkdtemp, writeFile, rm, readFile } = require('node:fs/promises');
+const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { extname, join, resolve, sep } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+
+// ES modules do not load from file://, so the local check serves the repository the way a static host would.
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+async function serve(root) {
+  const server = createServer(async (req, res) => {
+    const file = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+    try {
+      if (!file.startsWith(root + sep)) throw new Error('outside root');
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+}
 
 async function main() {
   const binary = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -20,7 +37,7 @@ async function main() {
   const chrome = spawn(binary, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader', '--mute-audio', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let socket;
+  let socket, server;
   try {
     const port = await new Promise((accept, reject) => {
       const timer = setTimeout(() => reject(new Error('Chrome did not start within 15 seconds.')), 15000);
@@ -90,7 +107,8 @@ async function main() {
     await call('Page.enable');
     await size(844, 390);
     await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    const gameUrl = process.argv[2] || pathToFileURL(resolve(__dirname, '../index.html')).href;
+    server = process.argv[2] ? null : await serve(resolve(__dirname, '..'));
+    const gameUrl = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;
     await call('Page.navigate', { url: gameUrl });
     await until("typeof s !== 'undefined' && s !== null && typeof renderer !== 'undefined'");
     await key('keyDown', 'w');
@@ -230,6 +248,7 @@ async function main() {
     console.log(`Screenshots: ${output}`);
   } finally {
     socket?.close();
+    server?.close();
     if (chrome.exitCode === null) {
       chrome.kill('SIGTERM');
       await Promise.race([once(chrome, 'exit'), delay(3000)]);
