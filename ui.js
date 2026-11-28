@@ -53,7 +53,7 @@ function valueText(value, unit) {
   if (value == null || value === '') return '';
   const n = typeof value === 'number' ? value : NaN;
   const text = Number.isNaN(n) ? String(value)
-    : Math.abs(n) < 10 ? String(+n.toFixed(2)) : Math.abs(n) < 100 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US');
+    : Number.isInteger(n) ? n.toLocaleString('en-US') : Math.abs(n) < 10 ? String(+n.toFixed(2)) : Math.abs(n) < 100 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US');
   return unit ? `${text}${unit === '%' ? '' : ' '}${unit}` : text;
 }
 
