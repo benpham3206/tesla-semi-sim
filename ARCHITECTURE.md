@@ -7,7 +7,7 @@ Touch or keyboard input → command {steer, throttle, brake, gear} → sim.js st
 → state → index.html Three.js scene and HUD, interpolated between fixed steps
 ```
 
-Each `sim.js` step applies the longitudinal force model `m a = F_drive − F_brake − F_roll − F_air − m g sinθ`, battery use and regeneration, a kinematic tractor–trailer model with an off-axle hitch, collision handling, and mission logic.
+Each `sim.js` step runs a dynamic tractor–semitrailer model: two bodies pinned at an off-axle hitch, per-axle normal loads with longitudinal load transfer, load-sensitive tyre cornering stiffness saturating at the grip left beside braking or drive, aero, rolling and grade. `forces()` computes every force, `accelerations()` holds the equations of motion and `integrate()` advances the state at 240 Hz (four fixed substeps per 60 Hz step). Below 2.5 m/s the rig follows the kinematic model, so parking, coupling and docking stay exact; it blends to the tyre model by 5 m/s. Actuators sit in `step()`: brake-by-wire air brakes with dead time and lag (the trailer slower than the tractor), ABS, traction control, near-instant regen that tapers near full charge, and stability control that limits steering below the rollover or grip limit. Battery use, collision handling and mission logic follow. Every parameter in `PARAMS` is labelled published or estimated with its confidence.
 
 ## Components
 
