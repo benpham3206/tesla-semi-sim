@@ -379,7 +379,8 @@
       drive: 0, regen: 0,                                // motor force at the wheels (N): drive along f, regen against motion
       brakeTractor: 0, brakeTrailer: 0, brakeLine: [],   // chamber pressure (0..1) and the air line's recent commands
       coupled: false, kx: 60, ky: 40, kpsi: 0,          // legacy: the one parked trailer's kingpin + heading
-      trailers: null, trailerId: null,                   // parked trailers [{id, x, y (kingpin), psi, cargoKg}]; the towed one
+      trailers: null, trailerId: null, released: null,   // parked trailers [{id, x, y (kingpin), psi, cargoKg}]; the towed
+      //                                                    one; the one just dropped, until the fifth wheel leaves it
       batteryKWh: P.batteryKWh * P.startSOC, energyKWh: 0, distance: 0, time: 0,
       collisions: 0, cargoCondition: 1, accel: 0, latAccel: 0, rollRisk: 0, power: 0, offRoad: false,
       surface: 'road', bump: 0, knocked: [],             // bump: vertical excitation 0..1; knocked: barrel ids
@@ -468,9 +469,12 @@
   }
 
   // Couples to a parked trailer whose kingpin is at the fifth wheel and whose heading matches the tractor's.
-  function couple(s) {
+  // The trailer just dropped (s.released) couples again only by action: the jaws stay open until the fifth
+  // wheel has left its kingpin.
+  function couple(s, explicit) {
     const [hx, hy] = hitch(s);
-    const i = s.trailers.findIndex(t => Math.hypot(hx - t.x, hy - t.y) < 0.8 && Math.abs(wrap(s.th - t.psi)) < 0.2);
+    const i = s.trailers.findIndex(t => (explicit || t.id !== s.released) &&
+      Math.hypot(hx - t.x, hy - t.y) < 0.8 && Math.abs(wrap(s.th - t.psi)) < 0.2);
     if (s.coupled || i < 0) return;
     const [t] = s.trailers.splice(i, 1);
     s.coupled = true; s.trailerId = t.id; s.cargoMass = t.cargoKg; s.psi = t.psi;
@@ -484,10 +488,11 @@
   function act(s, a) {
     const speed = Math.abs(s.v);
     if ((a.gear === 1 || a.gear === -1) && speed < 0.5) s.gear = a.gear;
-    if (a.couple && speed < 1) couple(s);
+    if (a.couple && speed < 1) couple(s, true);
     if (a.uncouple && s.coupled && speed < 0.2) {
       const [kx, ky] = hitch(s);
       s.trailers.push({ id: s.trailerId, x: kx, y: ky, psi: s.psi, cargoKg: s.cargoMass });
+      s.released = s.trailerId;
       s.coupled = false; s.trailerId = null; s.cargoMass = 0; s.trailerYawRate = 0; s.brakeTrailer = 0;
       s.events.push('uncoupled');
     }
@@ -823,7 +828,11 @@
       s.cargoCondition = Math.max(0, s.cargoCondition - 0.05 * dt);
     }
 
-    if (!s.coupled && s.gear < 0 && speed < 3) couple(s);
+    if (s.released) {
+      const t = s.trailers.find(x => x.id === s.released), [hx, hy] = hitch(s);
+      if (!t || Math.hypot(hx - t.x, hy - t.y) > 2) s.released = null;
+    }
+    if (!s.coupled && s.gear < 0 && speed < 3) couple(s, false);
     if (s.phase === 'deliver' && world.yard && inPoly(world.yard, s.x, s.y)) { s.phase = 'dock'; s.events.push('yard'); }
     if (s.phase === 'dock' && world.dock && Math.abs(s.v) < 0.05) {
       const d = world.dock, [rx, ry] = trailerRear(s);
