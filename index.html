@@ -21,24 +21,8 @@
   body { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: none; }
-  .hud { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
-  .card { background: var(--panel); border-radius: 12px; padding: 6px 10px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  .speed { min-width: 92px; text-align: center; }
-  .speed b { display: block; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
-  .speed small, .stat small { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-  .gear { font-weight: 700; margin-left: 4px; }
-  .gear.r { color: var(--red); }
-  .objective { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .objective span { overflow: hidden; text-overflow: ellipsis; }
-  #arrow { flex: none; width: 26px; height: 26px; transition: transform .1s linear; }
-  .stats { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 12px; font-variant-numeric: tabular-nums; }
-  .stat b { font-size: 15px; }
   .battery { display: inline-block; width: 34px; height: 12px; border: 1.5px solid var(--ink); border-radius: 3px; position: relative; vertical-align: -1px; }
   .battery i { position: absolute; inset: 1px; right: auto; background: var(--ok); border-radius: 1px; }
-  .tools { display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
-  .tools button { background: var(--panel); width: 44px; height: 44px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-  .tools #snd[aria-pressed="false"] { text-decoration: line-through; }
 
   .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
     padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); pointer-events: none; }
@@ -59,29 +43,210 @@
   #gear { width: 60px; height: 60px; border-radius: 50%; background: var(--panel); font-size: 18px; font-weight: 800; align-self: center; }
   #gear.r { background: var(--red); }
 
-  .toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); background: var(--panel); padding: 10px 16px; border-radius: 12px;
+  .toast { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); background: rgba(13, 15, 19, .9); padding: 10px 16px; border-radius: 12px;
     font-weight: 600; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 80vw; }
   .toast.show { opacity: 1; }
-  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,6,8,.45); padding: 16px; touch-action: auto; }
-  .overlay[hidden] { display: none; }
-  .sheet { background: #151920; border-radius: 18px; padding: 16px 20px; width: min(560px, 100%); max-height: 100%; overflow: auto; }
-  .sheet h1 { margin: 0 0 4px; font-size: 22px; } .sheet h1 em { color: var(--red); font-style: normal; }
-  .sheet p { color: var(--dim); margin: 0 0 14px; }
-  .loads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-  .loads button { background: #232a33; border-radius: 12px; padding: 10px 6px; min-height: 56px; }
-  .loads button[aria-pressed="true"] { outline: 2px solid var(--red); background: #2c2226; }
-  .loads small { display: block; color: var(--dim); font-size: 11px; }
-  .primary { width: 100%; background: var(--red); border-radius: 12px; padding: 14px; font-weight: 700; font-size: 16px; }
-  .help { margin-top: 12px; color: var(--dim); font-size: 12px; }
-  .results { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 6px 16px; margin: 12px 0 16px; font-variant-numeric: tabular-nums; }
-  .results b { text-align: right; }
-  .score { font-size: 36px; line-height: 1.1; font-weight: 800; text-align: center; }
-
-  .stars { text-align: center; color: #f2c94c; font-size: 26px; letter-spacing: 4px; }
   body:not(.playing) :is(.hud, .controls, .toast) { visibility: hidden; }
-  #rotate { display: none; background: #0b0d10; text-align: center; }
+  #rotate { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: #0b0d10; text-align: center; }
   @media (orientation: portrait) { #rotate { display: flex; } }
-  @media (display-mode: standalone), (display-mode: fullscreen) { .tip { display: none; } }
+
+  /* ===== Career UI (ui.js): HUD, board and brief, pause, results. Stageshow rules: one focal object per screen,
+     solid surfaces that read over desert glare, one neutral family plus Tesla red for the primary action. ===== */
+  :root { --ui-s1: #111418; --ui-s2: #1b1f25; --ui-s3: #262b33; --ui-s4: #353b44; --ui-hud: rgba(13, 15, 19, .9);
+    --ui-ink: #f2f4f7; --ui-ink2: #b6bec8; --ui-ink3: #8b949f; --ui-ink4: #69717c;
+    --ui-red: #e82127; --ui-red2: #c81b20; --ui-green: #3ddc84; --ui-amber: #f5a524; --ui-gold: #f2c94c;
+    --arrive: cubic-bezier(0.25, 0.8, 0.25, 1); --travel: cubic-bezier(0.45, 0, 0.1, 1);
+    --st: max(12px, env(safe-area-inset-top)); --sr: max(12px, env(safe-area-inset-right));
+    --sb: max(12px, env(safe-area-inset-bottom)); --sl: max(12px, env(safe-area-inset-left)); }
+  :where(.ui-screen, #rotate) :where(h1, h2, p, dl, dd) { margin: 0; }
+  :is(.hud, .ui-screen) [hidden] { display: none !important; }
+  .ui-icon { display: block; width: 100%; height: 100%; fill: currentColor; }
+  .ui-count { display: inline-flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ui-count-char { display: inline-block; }
+  .ui-count-unit { display: inline-block; margin-left: .08em; } .ui-count-unit.spaced { margin-left: .28em; }
+  .ui-count-digit { display: inline-block; height: 1em; overflow: hidden; line-height: 1;
+    -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent); }
+  .ui-count-strip { display: block; width: 1ch; line-height: 1; white-space: normal; word-break: break-all; will-change: transform; }
+  .ui-roll { display: inline-grid; grid-template-columns: minmax(0, max-content); max-width: 100%; vertical-align: bottom; overflow: hidden;
+    padding-block: .45em; margin-block: -.45em; transition: width .5s cubic-bezier(0.22, 1, 0.36, 1);
+    -webkit-mask-image: linear-gradient(transparent, #000 .5em, #000 calc(100% - .5em), transparent); mask-image: linear-gradient(transparent, #000 .5em, #000 calc(100% - .5em), transparent); }
+  .ui-roll.wrap { display: grid; grid-template-columns: minmax(0, 1fr); transition: none; }
+  .ui-roll-item { grid-area: 1 / 1; justify-self: start; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    animation: ui-roll-in .42s cubic-bezier(0.32, 0.72, 0, 1) both; }
+  .ui-roll.wrap .ui-roll-item { white-space: normal; }
+  .ui-roll-item.still { animation: none; }
+  .ui-roll-item[data-out] { animation: ui-roll-out .42s cubic-bezier(0.32, 0.72, 0, 1) both; }
+  @keyframes ui-roll-in { from { opacity: 0; transform: translateY(100%); } }
+  @keyframes ui-roll-out { to { opacity: 0; transform: translateY(-100%); } }
+  @keyframes ui-drop { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes ui-leave { to { opacity: 0; transform: translateY(-4px); } }
+  @keyframes ui-rise { from { opacity: 0; transform: translateY(16px); } 30% { opacity: 1; } }
+  @keyframes ui-slide { from { opacity: 0; transform: translateX(-16px); } 30% { opacity: 1; } }
+  @keyframes ui-land { from { opacity: 0; transform: scale(1.7); } 40% { opacity: 1; } }
+
+  /* In-drive HUD: speed on the left, the one objective in the centre, tools on the right. */
+  .hud { position: absolute; top: var(--st); left: var(--sl); right: var(--sr); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px; align-items: start; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .ui-pill { background: var(--ui-hud); border-radius: 12px; }
+  .ui-speed { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ui-gauge { min-width: 112px; padding: 8px 12px 9px; }
+  .ui-gauge-top { display: flex; align-items: baseline; }
+  #spd { font-size: 28px; font-weight: 600; line-height: 1; }
+  .ui-unit { margin-left: 4px; font-size: 12px; color: var(--ui-ink3); }
+  .gear { margin-left: auto; padding-left: 12px; font-size: 15px; font-weight: 700; }
+  .gear.r { color: var(--red); }
+  .ui-speed[data-speeding="true"] #spd { color: var(--ui-amber); }
+  .ui-gauge-batt { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ui-ink2); }
+  .ui-batt-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+  #batt { position: absolute; inset: 0; background: var(--ui-ink2); transform-origin: left; }
+  .ui-speed[data-battery="warn"] #battPct { color: var(--ui-amber); }
+  .ui-speed[data-battery="warn"] #batt { background: var(--ui-amber); }
+  .ui-speed[data-battery="danger"] #battPct { color: var(--red); }
+  .ui-speed[data-battery="danger"] #batt { background: var(--red); }
+  .ui-limit { width: 50px; padding: 5px 4px 4px; border-radius: 6px; background: #fff; color: #111; text-align: center;
+    box-shadow: inset 0 0 0 2px #111, 0 0 0 1.5px #fff; animation: ui-drop .3s var(--arrive) both; }
+  .ui-limit small { display: block; font-size: 9px; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
+  .ui-limit b { display: block; font-size: 22px; font-weight: 700; line-height: 1.05; }
+  .ui-center { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+    max-width: calc(100vw - var(--sl) - var(--sr) - 2 * 160px); }
+  .ui-obj { position: relative; max-width: 100%; overflow: hidden; }
+  .ui-obj-main { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 10px; }
+  .ui-arrow { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
+  .ui-arrow svg { width: 18px; height: 18px; transform: rotate(45deg); }
+  #obj { min-width: 0; font-size: 15px; font-weight: 600; }
+  #ui-dist { flex: none; font-size: 15px; color: var(--ui-ink2); }
+  .ui-act { position: relative; flex: none; min-height: 34px; margin-right: -8px; padding: 0 12px; border-radius: 8px; background: var(--ui-red);
+    color: #fff; font-size: 14px; font-weight: 600; animation: ui-drop .3s var(--arrive) both; }
+  .ui-act::after { content: ""; position: absolute; inset: -5px -4px; }
+  .ui-obj-detail { display: grid; grid-template-rows: 0fr; contain: inline-size; transition: grid-template-rows .35s var(--arrive); }
+  .ui-obj[data-detail="true"] { min-width: min(420px, 100%); }
+  .ui-obj-detail > span { overflow: hidden; padding: 0 14px 0 42px; font-size: 13px; color: var(--ui-ink2); opacity: 0; transition: opacity .2s; }
+  .ui-obj[data-detail="true"] .ui-obj-detail { grid-template-rows: 1fr; }
+  .ui-obj[data-detail="true"] .ui-obj-detail > span { padding-bottom: 10px; opacity: 1; transition-delay: .15s; }
+  .ui-obj-progress { position: absolute; inset: auto 0 0; height: 3px; background: rgba(255, 255, 255, .12); display: none; }
+  .hud[data-progress="true"] .ui-obj-progress { display: block; }
+  #ui-progress { position: absolute; inset: 0; background: var(--ui-ink); transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
+  .ui-section { position: relative; display: grid; grid-template-columns: auto auto; align-items: baseline; justify-content: space-between;
+    column-gap: 20px; min-width: 196px; padding: 8px 14px 9px; overflow: hidden; animation: ui-drop .35s var(--arrive) both; }
+  #ui-section-label { font-size: 13px; color: var(--ui-ink2); }
+  #ui-section-value { font-size: 22px; font-weight: 600; line-height: 1.1; transition: color .2s; }
+  .ui-section[data-tone="reward"] #ui-section-value, .ui-section[data-tone="reward"] #ui-section-label { color: var(--ui-green); }
+  .ui-section[data-tone="near"] #ui-section-value { color: var(--ui-amber); }
+  .ui-section[data-tone="over"] #ui-section-value { color: var(--red); }
+  .ui-section-track { grid-column: 1 / -1; position: relative; height: 3px; margin-top: 7px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; display: none; }
+  .ui-section[data-bar="true"] .ui-section-track { display: block; }
+  #ui-section-bar { position: absolute; inset: 0; background: var(--ui-ink); transform-origin: left; }
+  .ui-section[data-tone="near"] #ui-section-bar { background: var(--ui-amber); } .ui-section[data-tone="over"] #ui-section-bar { background: var(--red); }
+  .ui-warn { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; border-radius: 12px; background: var(--ui-amber);
+    color: #1d1405; font-size: 14px; font-weight: 600; transition: background-color .2s, color .2s; animation: ui-drop .3s var(--arrive) both; }
+  .ui-warn[data-tone="danger"] { background: var(--ui-red); color: #fff; }
+  #ui-warn-icon { flex: none; width: 16px; height: 16px; }
+  .hud [data-leaving] { animation: ui-leave .18s ease-in both; }
+  .tools { grid-column: 3; justify-self: end; display: flex; gap: 6px; pointer-events: auto; }
+  .tools button { display: grid; place-items: center; background: var(--ui-hud); min-width: 44px; height: 44px; padding: 0 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+  .tools #snd[aria-pressed="false"] { text-decoration: line-through; }
+  #pause svg { width: 16px; height: 16px; }
+
+  /* Screens over the scene. Only the current one is visible; each keeps its layout so rows can be measured. */
+  .ui-screen { position: absolute; inset: 0; padding: var(--st) var(--sr) var(--sb) var(--sl); visibility: hidden; opacity: 0;
+    transition: opacity .2s, visibility 0s .2s; }
+  body[data-ui="board"] #board, body[data-ui="pause"] #pauseSheet, body[data-ui="results"] #results { visibility: visible; opacity: 1; transition: opacity .2s; }
+  .ui-screen button { touch-action: manipulation; }
+  .ui-screen button:active { transform: none; }
+  .ui-primary { min-height: 52px; padding: 0 20px; border-radius: 12px; background: var(--ui-red); color: #fff; font-size: 17px; font-weight: 600; transition: background-color .1s; }
+  .ui-primary:active { background: var(--ui-red2); }
+  .ui-secondary { min-height: 52px; padding: 0 20px; border-radius: 12px; background: var(--ui-s3); font-size: 16px; font-weight: 600; transition: background-color .1s; }
+  .ui-secondary:active { background: var(--ui-s4); }
+  .ui-eyebrow { font-size: 13px; color: var(--ui-ink3); }
+  .ui-sheet { width: min(360px, 100%); padding: 20px; border-radius: 16px; background: var(--ui-s1); }
+  .ui-sheet-title { margin-top: 4px; font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .ui-sheet-text { margin: 6px 0 0; font-size: 15px; color: var(--ui-ink2); }
+
+  /* Board: the career list recedes on the left; the brief of the selected mission is the focal card. */
+  .ui-board { display: flex; justify-content: center; align-items: flex-end; gap: 12px;
+    background: linear-gradient(rgba(8, 10, 13, .15), rgba(8, 10, 13, .72)); }
+  .ui-career { flex: 0 1 400px; min-width: 0; max-height: 100%; display: flex; flex-direction: column; border-radius: 16px; background: var(--ui-s1); overflow: hidden; }
+  .ui-career-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 20px 10px; }
+  .ui-career-title { font-size: 17px; font-weight: 600; line-height: 1.3; }
+  #careerSub { margin-top: 2px; font-size: 13px; color: var(--ui-ink3); }
+  #careerPay { font-size: 17px; font-weight: 600; line-height: 1.3; }
+  .ui-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 0 8px 8px; scrollbar-width: none; }
+  .ui-list::-webkit-scrollbar { display: none; }
+  .ui-list button, .ui-list button * { touch-action: pan-y; }
+  .ui-list-sel { position: absolute; top: 0; left: 8px; right: 8px; border-radius: 10px; background: var(--ui-s2); pointer-events: none;
+    transition: transform .32s var(--travel), height .32s var(--travel); }
+  .ui-mission { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 38px; align-items: center; gap: 10px;
+    width: 100%; min-height: 48px; padding: 0 12px; border-radius: 10px; background: none; text-align: left; }
+  .ui-n { font-size: 13px; color: var(--ui-ink3); font-variant-numeric: tabular-nums; }
+  .ui-t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 500; }
+  .ui-mission[aria-selected="true"] .ui-t { font-weight: 600; }
+  .ui-mark { display: flex; gap: 2px; color: var(--ui-ink4); }
+  .ui-mark > svg { width: 13px; height: 13px; }
+  .ui-mark .ui-star { width: 12px; height: 12px; color: var(--ui-s4); }
+  .ui-star.on { color: var(--ui-gold); }
+  .ui-tag { font-size: 12px; font-weight: 600; color: var(--ui-red); white-space: nowrap; }
+  .ui-best { font-size: 13px; color: var(--ui-ink3); text-align: right; font-variant-numeric: tabular-nums; }
+  .ui-mission[data-state="locked"] :is(.ui-n, .ui-t) { color: var(--ui-ink4); }
+  @media (hover: hover) and (pointer: fine) { .ui-mission:hover { background: rgba(255, 255, 255, .035); } }
+  .ui-tip { margin: 0; padding: 8px 12px 4px; font-size: 12px; color: var(--ui-ink3); }
+  @media (pointer: coarse) { .ui-tip.keys { display: none; } }
+  @media (pointer: fine), (display-mode: standalone), (display-mode: fullscreen) { .ui-tip.home { display: none; } }
+  .ui-brief { flex: 0 1 520px; min-width: 0; max-height: 100%; display: flex; flex-direction: column; padding: 20px; border-radius: 16px; background: var(--ui-s2); }
+  .ui-b-title { margin-top: 4px; font-size: 24px; font-weight: 600; line-height: 1.2; }
+  .ui-b-text { margin-top: 8px; min-height: calc(2 * 1.35em); font-size: 15px; line-height: 1.35; color: var(--ui-ink2); }
+  .ui-facts { display: flex; gap: 24px; margin: 14px 0 0; }
+  .ui-facts > div { min-width: 0; }
+  .ui-facts > div[hidden] { display: none; }
+  .ui-facts dt { font-size: 12px; color: var(--ui-ink3); }
+  .ui-facts dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ui-facts .ui-fact-cargo { flex: 0 1 auto; }
+  .ui-facts .ui-weight { margin-top: 0; font-size: 13px; font-weight: 400; color: var(--ui-ink3); }
+  #briefNote { margin: 12px 0 0; font-size: 13px; color: var(--ui-ink3); }
+  .ui-brief[data-locked="true"] #briefNote { color: var(--ui-ink2); }
+  .ui-brief-actions { display: flex; gap: 8px; margin-top: 20px; }
+  .ui-brief-actions .ui-primary { flex: 1; }
+  .ui-brief-actions [hidden] { display: none; }
+  .ui-enter .ui-career { animation: ui-slide .6s var(--arrive) both; }
+  .ui-enter .ui-brief { animation: ui-rise .7s var(--arrive) .06s both; }
+  .ui-enter .ui-mission { animation: ui-rise .45s var(--arrive) both; animation-delay: calc(.12s + var(--i) * 40ms); }
+
+  /* Pause and results: one card over the orbiting rig. */
+  .ui-center-screen { display: grid; place-items: center; background: rgba(8, 10, 13, .55); }
+  .ui-pause-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .ui-sheet > .ui-primary { width: 100%; margin-top: 20px; }
+  .ui-results-card { width: min(680px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px; border-radius: 16px; background: var(--ui-s1); }
+  #resStatus { font-size: 13px; font-weight: 600; color: var(--ui-green); }
+  #results[data-done="false"] #resStatus { color: var(--red); }
+  #resTitle { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .ui-res-stars { display: flex; gap: 8px; margin-top: 14px; }
+  .ui-res-stars .ui-star { position: relative; width: 36px; height: 36px; }
+  .ui-res-stars .ui-star svg { position: absolute; inset: 0; color: var(--ui-s4); }
+  .ui-res-stars .ui-star svg + svg { color: var(--ui-gold); opacity: 0; }
+  .ui-res-stars .ui-star.on svg + svg { opacity: 1; }
+  .ui-play .ui-res-stars .ui-star.on:not([data-land]) svg + svg { opacity: 0; }
+  .ui-res-stars .ui-star[data-land] svg + svg { animation: ui-land .5s var(--arrive) both; }
+  .ui-res-score { display: flex; align-items: baseline; gap: 12px; margin-top: 14px; }
+  #resScore { font-size: 44px; font-weight: 700; line-height: 1; }
+  #resBest { font-size: 13px; font-weight: 600; color: var(--ui-gold); }
+  #resPay { margin-top: 8px; font-size: 17px; font-weight: 600; color: var(--ui-ink2); }
+  #resReason { margin: 12px 0 0; font-size: 15px; color: var(--ui-ink2); }
+  #results[data-done="true"] #resReason, #results[data-done="false"] :is(.ui-res-score, #resPay) { display: none; }
+  .ui-res-side { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  .ui-highlights { margin: 0; padding: 0; list-style: none; }
+  .ui-highlights li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 15px; }
+  .ui-highlights li + li { border-top: 1px solid rgba(255, 255, 255, .07); }
+  .ui-hl-label { color: var(--ui-ink2); }
+  .ui-hl-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ui-highlights li[data-good] .ui-hl-value { color: var(--ui-green); }
+  .ui-res-actions { display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; margin-top: 16px; }
+  .ui-play .ui-results-card { animation: ui-rise .8s var(--arrive) both; }
+  .ui-play .ui-highlights li { animation: ui-rise .6s var(--arrive) both; animation-delay: calc(1.5s + var(--i) * 60ms); }
+  .ui-play #resBest { animation: ui-drop .4s var(--arrive) 2.4s both; }
+  @media (max-width: 600px) { .ui-results-card { grid-template-columns: 1fr; gap: 16px; } }
+  @media (prefers-reduced-motion: reduce) {
+    .hud *, .ui-screen *, .ui-screen { animation: none !important; transition: none !important; }
+  }
+  /* ===== end career UI ===== */
 
   #cockpit { position: absolute; inset: 0; display: none; pointer-events: none;
     --gut: calc(max(12px, env(safe-area-inset-bottom)) + clamp(92px, 18vh, 168px));
@@ -135,7 +300,7 @@
   #mapTruck { fill: var(--ink); stroke: #0b0d10; stroke-width: .8; }
   #mapInfo { color: var(--dim); font-size: clamp(10px, 2vh, 13px); text-align: center; white-space: nowrap; overflow: hidden; }
 
-  body[data-view="cab"] :is(.speed, .stats) { display: none; }
+  body[data-view="cab"] .ui-speed { display: none; }
   body[data-view="cab"] .steer { height: 72px; width: min(32vw, 300px); }
   body[data-view="cab"] .knob { top: 2px; }
   body[data-view="cab"] :is(.pedal, #accel) { width: 60px; height: clamp(84px, 12vh, 120px); }
@@ -145,11 +310,10 @@
   button:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
   button:active { transform: scale(.94); }
   @media (hover: hover) and (pointer: fine) { .tools button:hover, #gear:hover { background: #2a3038; } }
-  @media (prefers-reduced-motion: reduce) { .toast, #arrow { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 
   @media (max-height: 420px) and (orientation: landscape) {
     .pedal { height: 104px; } #accel { height: 124px; } .steer { height: 84px; } .knob { top: 10px; }
-    .speed b { font-size: 24px; }
   }
   #stats { position: absolute; top: env(safe-area-inset-top); left: env(safe-area-inset-left); margin: 0; padding: 2px 6px;
     background: rgba(0, 0, 0, .6); color: var(--ok); font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
@@ -193,20 +357,31 @@
   </div>
 </div>
 
-<div class="hud">
-  <div class="card speed"><b id="spd">0</b><small>mph</small><span class="gear" id="gearLabel">D</span></div>
-  <div class="card objective"><svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="#e82127"/></svg><span id="obj">Loading…</span></div>
-  <div class="card stats">
-    <div class="stat"><small>Battery</small><br><span class="battery"><i id="batt"></i></span> <b id="battPct">100%</b></div>
-    <div class="stat"><small>Power</small><br><b id="pwr">0 kW</b></div>
-    <div class="stat"><small>Avg</small><br><b id="eff">–</b></div>
-    <div class="stat"><small>Cargo</small><br><b id="cargo">–</b></div>
+<!-- ===== Career UI markup, driven by ui.js: in-drive HUD ===== -->
+<div class="hud" id="hud">
+  <div class="ui-speed" id="ui-speed">
+    <div class="ui-pill ui-gauge">
+      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit">mph</span><span class="gear" id="gearLabel">D</span></div>
+      <div class="ui-gauge-batt" aria-label="Battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span></div>
+    </div>
+    <div class="ui-limit" id="ui-limit" hidden><small>Speed limit</small><b id="ui-limit-value">35</b></div>
+  </div>
+  <div class="ui-center">
+    <div class="ui-pill ui-obj" id="ui-obj" role="status">
+      <div class="ui-obj-main"><span class="ui-arrow" id="arrow" aria-hidden="true"></span><span id="obj"></span><span id="ui-dist" hidden></span><button class="ui-act" id="ui-act" type="button" hidden></button></div>
+      <div class="ui-obj-detail"><span id="ui-detail"></span></div>
+      <i class="ui-obj-progress"><b id="ui-progress"></b></i>
+    </div>
+    <div class="ui-pill ui-section" id="ui-section" hidden><span id="ui-section-label"></span><b id="ui-section-value"></b><i class="ui-section-track"><b id="ui-section-bar"></b></i></div>
+    <div class="ui-warn" id="ui-warn" role="alert" hidden><span id="ui-warn-icon"></span><span id="ui-warn-text"></span></div>
   </div>
   <div class="tools">
     <button id="cam" aria-label="Change camera">CAM</button>
     <button id="snd" aria-label="SND: Cab sound" aria-pressed="true">SND</button>
+    <button id="pause" aria-label="Pause"></button>
   </div>
 </div>
+<!-- ===== end HUD ===== -->
 
 <div class="controls">
   <div class="steer" id="steer" aria-label="Steering"><div class="track"></div><div class="knob" id="knob"></div></div>
@@ -219,34 +394,72 @@
 
 <div class="toast" id="toast"></div>
 
-<div class="overlay" id="start">
-  <div class="sheet">
-    <h1>Tesla <em>Semi</em> Sim</h1>
-    <p>Couple the trailer, take it up the 4% climb, and back it into the green dock bay. Manage speed, battery and cargo.</p>
-    <div class="loads" id="loads"></div>
-    <button class="primary" id="go">Start shift</button>
-    <div class="help">Touch: steer with the left pad. Brake and GO are pressure pedals, so press higher for more. D/R changes gear when you're stopped. CAM cycles Chase, Cab and Top; reverse always uses the top-down docking view. Sound starts with the shift. Tap SND to mute.<br>
-      Keyboard: arrows or WASD, R for gear, C for camera, M for sound.<span class="tip"><br>On a phone, use Share → Add to Home Screen to play fullscreen.</span></div>
+<!-- ===== Career UI markup, driven by ui.js: board and brief, pause, results ===== -->
+<section class="ui-screen ui-board" id="board" aria-label="Career">
+  <div class="ui-career">
+    <div class="ui-career-head">
+      <div><h1 class="ui-career-title">Career</h1><div id="careerSub"></div></div>
+      <b id="careerPay"></b>
+    </div>
+    <div class="ui-list" id="missionList" role="listbox" aria-label="Missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
+    <p class="ui-tip keys">WASD or arrows to drive, R gear, C camera, P pause, M sound</p>
+    <p class="ui-tip home">Add to Home Screen to play fullscreen</p>
   </div>
-</div>
-
-<div class="overlay" id="end" hidden>
-  <div class="sheet">
-    <h1 id="endTitle">Delivered</h1>
-    <div class="stars" id="stars"></div>
-    <div class="score" id="score">0</div>
-    <div class="results" id="results"></div>
-    <button class="primary" id="again">Drive again</button>
+  <div class="ui-brief" id="brief">
+    <div class="ui-eyebrow"><span id="briefEyebrow"></span></div>
+    <h2 class="ui-b-title"><span id="briefTitle"></span></h2>
+    <div class="ui-b-text"><span id="briefText"></span></div>
+    <dl class="ui-facts">
+      <div class="ui-fact-cargo"><dt>Cargo</dt><dd><span id="factCargo"></span></dd><dd class="ui-weight"><span id="factWeight"></span></dd></div>
+      <div id="factDistWrap" hidden><dt>Distance</dt><dd id="factDist"></dd></div>
+      <div><dt>Par</dt><dd id="factPar"></dd></div>
+      <div><dt>Pay</dt><dd id="factPay"></dd></div>
+    </dl>
+    <p id="briefNote" hidden></p>
+    <div class="ui-brief-actions">
+      <button class="ui-secondary" id="discard" type="button" hidden>Start over</button>
+      <button class="ui-primary" id="go" type="button"><span id="goLabel">Drive</span></button>
+    </div>
   </div>
-</div>
+</section>
 
-<div class="overlay" id="rotate"><div class="sheet"><h1>Rotate your phone</h1><p>Tesla Semi Sim plays in landscape.</p></div></div>
+<section class="ui-screen ui-center-screen" id="pauseSheet" aria-label="Paused">
+  <div class="ui-sheet">
+    <div class="ui-eyebrow">Paused · <span id="pauseTime"></span></div>
+    <h2 class="ui-sheet-title" id="pauseTitle"></h2>
+    <button class="ui-primary" id="resume" type="button">Resume</button>
+    <div class="ui-pause-actions"><button class="ui-secondary" id="restart" type="button">Restart</button><button class="ui-secondary" id="toCareer" type="button">Career</button></div>
+  </div>
+</section>
+
+<section class="ui-screen ui-center-screen" id="results" aria-label="Results">
+  <div class="ui-results-card">
+    <div>
+      <div id="resStatus"></div>
+      <h2 id="resTitle"></h2>
+      <div class="ui-res-stars" id="resStars" role="img"></div>
+      <div class="ui-res-score"><b id="resScore"></b><span id="resBest" hidden>New best</span></div>
+      <div id="resPay"></div>
+      <p id="resReason"></p>
+    </div>
+    <div class="ui-res-side">
+      <ul class="ui-highlights" id="resHighlights"></ul>
+      <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button">Retry</button><button class="ui-primary" id="resMain" type="button">Next mission</button></div>
+    </div>
+  </div>
+</section>
+<!-- ===== end career UI markup ===== -->
+
+<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title">Rotate your phone</h2><p class="ui-sheet-text">Tesla Semi Sim plays in landscape.</p></div></div>
 
 <script src="sim.js"></script>
+<script src="map.js"></script>
+<script src="missions.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
 import * as T from 'three';
-const { WORLD, PARAMS, LOADS, MPH } = Sim;
+import { createUI } from './ui.js';
+const { WORLD, PARAMS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -254,12 +467,10 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------- State ----------
-let load = 'full', s = null, prev = null, running = false, camMode = 1, waypoint = 0, goal = [0, 0];
+let s = null, prev = null, running = false, camMode = 1, goal = [0, 0];
 const CAMS = ['Chase', 'Cab', 'Top'];
 const portrait = matchMedia('(orientation: portrait)');
 const fullMotion = matchMedia('(prefers-reduced-motion: no-preference)');
-const best = k => { try { return +localStorage['semi-best-' + k] || 0; } catch { return 0; } };
-const route = WORLD.roads[0].pts.slice(1).concat([WORLD.gate, [WORLD.dock.x, WORLD.dock.y + 25]]);
 const snap = st => ({ x: st.x, y: st.y, th: st.th, psi: st.psi, kx: st.kx, ky: st.ky, kpsi: st.kpsi, coupled: st.coupled });
 
 const mapToSvg = (() => {
@@ -328,7 +539,9 @@ addEventListener('keydown', e => {
   audio.unlock();
   if (k === 'r') toggleGear();
   else if (k === 'c') cycleCam();
-  else if (k === 'enter' && !running) startOrRestart();
+  else if (k === 'enter' && !running) ui.primary();
+  else if (k === 'escape' || k === 'p') ui.pause();
+  else if (k === 'u') ui.hitch();
   else keys.add(k);
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
@@ -348,13 +561,16 @@ function readInput(dt) {
   $('brake').firstElementChild.style.height = input.brake * 100 + '%';
 }
 
+function showGear() {
+  const r = s.gear < 0;
+  $('gear').textContent = $('gearLabel').textContent = r ? 'R' : 'D';
+  $('gear').classList.toggle('r', r); $('gearLabel').classList.toggle('r', r);
+}
 function toggleGear() {
   if (!s) return;
   if (Math.abs(s.v) > 0.3) return toast('Stop before changing gear');
   s.gear = -s.gear;
-  const r = s.gear < 0;
-  $('gear').textContent = $('gearLabel').textContent = r ? 'R' : 'D';
-  $('gear').classList.toggle('r', r); $('gearLabel').classList.toggle('r', r);
+  showGear();
   audio.cue('shift');
 }
 function cycleCam() { camMode = (camMode + 1) % CAMS.length; toast(s.gear < 0 ? 'Reverse uses the top camera' : CAMS[camMode] + ' camera', 900); }
@@ -496,6 +712,27 @@ const audio = {
   },
 };
 
+// ---------- Career UI (ui.js): board, brief, HUD, pause, results and the saved run ----------
+// ui.js owns each run from brief to results. These hooks are the only places it reaches into the loop, input and audio.
+const ui = createUI({
+  Missions, Sim, map: GameMap,
+  drive(run, fresh) {
+    s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
+    if (fresh) camMode = 1;
+    running = true; document.body.classList.add('playing'); audio.unlock();
+    if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
+  },
+  park() { running = false; resetInput(); document.body.classList.remove('playing'); },
+  show(run) { s = run.s; prev = snap(s); },
+  cue(beat) {
+    if (beat === 'coupled') { audio.cue('coupled'); navigator.vibrate?.(40); }
+    else if (beat === 'impact') { audio.cue('impact'); navigator.vibrate?.(150); }
+    else if (beat === 'complete') navigator.vibrate?.([60, 60, 60]);
+    else if (beat === 'star' || beat === 'reward') navigator.vibrate?.(20);
+  },
+});
+// ---------- end career UI wiring ----------
+
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
 const P = PARAMS;
 // Device tier, read once. A touch-first screen with a short side under 600 CSS px is a phone. A phone is already sharp
@@ -508,7 +745,7 @@ const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
 let renderer;
 // MSAA stays on: nothing post-processes the frame, and tile GPUs resolve it cheaply.
 try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) {
-  $('start').querySelector('p').textContent = 'This browser cannot start WebGL, which the 3D view needs.'; $('go').hidden = true; throw e;
+  ui.fatal('This browser cannot start WebGL, which the 3D view needs.'); throw e;
 }
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
@@ -689,100 +926,31 @@ function render(v, dt) {
   }
   const sx = Math.round(v.x / 8) * 8, sy = Math.round(v.y / 8) * 8;   // snapped so shadow edges do not shimmer
   sun.position.set(sx + 60, e + 120, sy + 80); sun.target.position.set(sx, e, sy);
-  beacon.visible = s.phase !== 'done' && view !== 'Top';   // from above it would cover the target beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
+  beacon.visible = !!ui.target() && view !== 'Top';   // from above it would cover the target
+  beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
   renderer.render(scene, cam);
 }
 
-// ---------- HUD ----------
-const fmtTime = t => `${t / 60 | 0}:${String(t % 60 | 0).padStart(2, '0')}`;
-const PHASE_LABEL = { couple: 'Couple trailer', deliver: 'Delivery yard', dock: 'Loading bay', done: 'Delivered' };
-function objective() {
-  if (s.phase === 'couple') return [[s.kx, s.ky], s.gear > 0 ? 'Shift to R and back slowly under the trailer' : 'Back slowly under the trailer kingpin'];
-  if (s.phase === 'deliver') {
-    while (waypoint < route.length - 1 && Math.hypot(route[waypoint][0] - s.x, route[waypoint][1] - s.y) < 30) waypoint++;
-    const grade = Sim.elevation(WORLD, s.x, s.y) > 0 && Sim.elevation(WORLD, s.x, s.y) < WORLD.climb.rise ? ' · 4% climb' : '';
-    return [route[waypoint], `Deliver to the yard${grade}`];
-  }
-  if (s.phase === 'dock') return [[WORLD.dock.x, WORLD.dock.y], 'Reverse into the green bay'];
-  return [[s.x, s.y], 'Delivered'];
-}
-
+// ---------- Cab screens. The career HUD, objective and results live in ui.js ----------
 function hud() {
-  $('spd').textContent = Math.round(Math.abs(s.v) / MPH);
-  const pct = s.batteryKWh / PARAMS.batteryKWh * 100;
-  $('battPct').textContent = pct.toFixed(1) + '%';
-  $('batt').style.width = `calc(${pct}% - 2px)`;
-  const kw = s.power / 1000;
-  $('pwr').textContent = `${kw < 0 ? '' : '+'}${kw.toFixed(0)} kW`;
-  $('pwr').style.color = kw < 0 ? 'var(--ok)' : '';
-  $('eff').textContent = s.distance > 200 ? `${(s.energyKWh / (s.distance / 1609.344)).toFixed(2)} kWh/mi` : '–';
-  $('cargo').textContent = s.coupled ? Math.round(s.cargoCondition * 100) + '%' : '–';
-  const [[tx, ty], text] = objective(); goal = [tx, ty];
-  const dist = Math.hypot(tx - s.x, ty - s.y);
-  $('obj').textContent = `${text}${s.phase === 'deliver' ? ` · ${(dist / 1609.344 * 5280 | 0).toLocaleString()} ft` : ''} · ${fmtTime(s.time)}`;
-  $('arrow').style.transform = `rotate(${Math.atan2(ty - s.y, tx - s.x) - upAng}rad)`;
+  const pct = s.batteryKWh / PARAMS.batteryKWh * 100, kw = s.power / 1000;
+  goal = ui.target() ?? [s.x, s.y];
+  const dist = Math.hypot(goal[0] - s.x, goal[1] - s.y);
   $('cspd').textContent = Math.round(Math.abs(s.v) / MPH);
   $('cbattPct').textContent = pct.toFixed(1) + '%';
   $('cbatt').style.width = `calc(${pct}% - 2px)`;
-  $('cpwr').textContent = $('pwr').textContent;
+  $('cpwr').textContent = `${kw < 0 ? '' : '+'}${kw.toFixed(0)} kW`;
   $('cpwr').style.color = kw < 0 ? 'var(--ok)' : '';
   $('regen').hidden = kw >= -1;
-  $('ceff').textContent = $('eff').textContent;
-  $('ccargo').textContent = $('cargo').textContent;
+  $('ceff').textContent = s.distance > 200 ? `${(s.energyKWh / (s.distance / 1609.344)).toFixed(2)} kWh/mi` : '–';
+  $('ccargo').textContent = s.coupled ? Math.round(s.cargoCondition * 100) + '%' : '–';
   $('cgear').textContent = s.gear < 0 ? 'R' : 'D';
   $('cgear').classList.toggle('r', s.gear < 0);
   const [mx, my] = mapToSvg([s.x, s.y]), [gx, gy] = mapToSvg(goal);
   $('mapTruck').setAttribute('transform', `translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${(-s.th * 180 / Math.PI).toFixed(1)})`);
   $('mapGoal').setAttribute('cx', gx); $('mapGoal').setAttribute('cy', gy);
-  $('mapInfo').textContent = `${PHASE_LABEL[s.phase] || ''} · ${dist >= 1609.344 ? (dist / 1609.344).toFixed(1) + ' mi' : Math.round(dist) + ' m'}`;
+  $('mapInfo').textContent = dist >= 1609.344 ? (dist / 1609.344).toFixed(1) + ' mi' : Math.round(dist) + ' m';
 }
-
-function handleEvents() {
-  for (const e of s.events.splice(0)) {
-    if (e === 'coupled') { toast('Trailer coupled. Shift to D and follow the arrow.'); navigator.vibrate?.(40); audio.cue('coupled'); }
-    else if (e === 'yard') toast('In the yard. Back into the green bay.');
-    else if (e === 'collision') { toast('Collision!', 1200); navigator.vibrate?.(150); audio.cue('impact'); }
-    else if (e === 'jackknife') { toast('Jackknife! Straighten the steering.', 1600); navigator.vibrate?.(150); audio.cue('impact'); }
-    else if (e === 'docked') finish();
-  }
-  if (s.batteryKWh <= 0 && running) { running = false; showEnd('Battery depleted'); }
-}
-
-function finish() { running = false; navigator.vibrate?.([60, 60, 60]); setTimeout(() => showEnd('Delivered'), 400); }
-function showEnd(title) {
-  $('endTitle').textContent = title;
-  const won = title === 'Delivered', old = best(s.load), stars = !won ? 0 : s.score >= 950 ? 3 : s.score >= 850 ? 2 : 1;   // 3 needs a clean run: one collision costs 50 plus cargo damage
-  if (won && s.score > old) try { localStorage['semi-best-' + s.load] = s.score; } catch {}
-  $('stars').textContent = won ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
-  $('score').textContent = won ? s.score : '0';
-  const rows = [['Time', fmtTime(s.time)], ['Energy used', s.energyKWh.toFixed(1) + ' kWh'],
-    ['Average', s.distance > 200 ? (s.energyKWh / (s.distance / 1609.344)).toFixed(2) + ' kWh/mi' : '–'],
-    ['Distance', (s.distance / 1609.344).toFixed(2) + ' mi'], ['Collisions', s.collisions], ['Cargo condition', Math.round(s.cargoCondition * 100) + '%'],
-    ['Load', LOADS[s.load].label], ['Best', won && s.score > old ? 'New best' : old || '–']];
-  $('results').innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
-  $('end').hidden = false; document.body.classList.remove('playing');
-}
-
-// ---------- Start / restart ----------
-function drawLoads() {
-  $('loads').replaceChildren(...Object.entries(LOADS).map(([key, l]) => {
-    const b = document.createElement('button'), lb = (PARAMS.tractorMass + PARAMS.trailerMass + l.cargo) * 2.20462 / 1000;
-    b.innerHTML = `${l.label.split(' ')[0]}<small>${lb.toFixed(0)}k lb GCW${best(key) ? ' · best ' + best(key) : ''}</small>`;
-    b.setAttribute('aria-pressed', key === load);
-    b.onclick = () => { load = key; drawLoads(); };
-    return b;
-  }));
-}
-drawLoads();
-function startOrRestart() {
-  s = Sim.createState(load); prev = snap(s); waypoint = 0; camMode = 1; resetInput();
-  $('gear').textContent = $('gearLabel').textContent = 'D'; $('gear').classList.remove('r'); $('gearLabel').classList.remove('r');
-  $('start').hidden = $('end').hidden = true; running = true; document.body.classList.add('playing'); audio.unlock();
-  if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
-  toast('Shift to R and back under the trailer');
-}
-$('go').onclick = startOrRestart;
-$('again').onclick = () => { $('end').hidden = true; $('start').hidden = false; drawLoads(); };
 
 // ---------- Frame pacing: adaptive resolution and the ?debug=1 frame stats ----------
 // Sheds pixel ratio when the mean frame runs past 21 ms (under ~48 fps) and probes back up when frames have headroom.
@@ -824,10 +992,10 @@ function frame(now) {
   readInput(dt);
   if (running && !portrait.matches) {
     acc += dt;
-    while (acc >= DT) { prev = snap(s); Sim.step(s, input, DT); acc -= DT; }
-    handleEvents();
+    while (acc >= DT) { prev = snap(s); ui.step(input, DT); acc -= DT; }
   }
   hud();
+  ui.frame(running && !portrait.matches ? dt : 0, upAng);
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
   audio.update(s, input, lastView);
   adaptResolution(dt);
@@ -839,10 +1007,10 @@ document.addEventListener('visibilitychange', () => {
   else audio.resume();
 });
 resize();
-s = Sim.createState(load); prev = snap(s);
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
-  lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch } });
+  lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch },
+  ui: { get: () => ui } });
 // Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
 // so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
 await renderer.compileAsync(scene, cam);
