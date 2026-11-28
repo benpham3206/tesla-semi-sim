@@ -1,0 +1,46 @@
+# Plan to completion
+
+Goal: `GOAL.md`. Design: `docs/adr/0001-factory-career.md`. Owner priorities, in order: game feel and replayability, then near-realism, then every device fast and smooth. UI follows the Stageshow principles (restraint, one focal object, motion with a cause, values that roll). Work follows the pstack worker rules and `AGENTS.md`.
+
+## Done when
+
+- [ ] Every mission plays start to finish by touch and keyboard. A scripted driver completes each one within 20 minutes of sim time (`tests/missions.test.js`).
+- [ ] The map is generated at real scale from OpenStreetMap and USGS elevation by `tools/build-map.mjs`, with ODbL attribution in the game. Overlay images line up with satellite imagery.
+- [ ] Every view stays at or under 120 draw calls and 250k triangles. Desktop and phone-emulated runs hold 60 fps at their pixel-ratio caps. The owner's iPhone holds 60 fps with `?debug=1`.
+- [ ] `make verify check test build`, `node tests/cockpit.test.js` and the built `dist/` all pass.
+- [ ] A fresh-eye UI review against the Stageshow checklist finds nothing material. `README.md`, `ARCHITECTURE.md` and `STATUS.md` describe reality.
+
+## Units, in landing order
+
+| # | Unit | Files | Depends on | Proof |
+|---|---|---|---|---|
+| 1 | Desert world look: sky, PBR, textures, shadows | `world.js`, `index.html` render section | — | Screenshots, draw budget, browser check |
+| 2 | Real-scale map from OSM and DEM | `tools/build-map.mjs`, `map.js` | — | Overlay images, route time table |
+| 3 | Sim world v2 and mission engine: terrain, spatial index, bumps and barrels, several trailers, couple and drop, cargo mass, routing, missions, scoring, save and resume | `sim.js`, `missions.js` | 2 (contract only) | Node checks, mission bot |
+| 4 | Career UI: board, brief, objective HUD, section readouts, results, pause, save and resume | `ui.js`, wiring in `index.html` | 3 (API contract) | Browser screenshots, Stageshow review |
+| 5 | 3D cab and camera feel: cab per references, live screens, nav map, spring chase camera, head motion | `cab.js`, wiring in `index.html` | 3 (route API) | Screenshots, frame budget |
+| 6 | Audio pass: bus and compressor, surfaces, bumps, air, coupling, rewards, haptics | `audio.js`, wiring in `index.html` | — | Browser audio check |
+| 7 | Streamed real-scale world: terrain chunks, roads, footprints, embankments, outbound rows, Megacharger, river, rail, skyline | `world.js` | 1, 2 | Draw budget along every route |
+| 8 | Integration: merge 3–7, update the browser check for the career flow, add the mission bot | all | 3–7 | Full verify |
+| 9 | Feel hillclimb: steering response, camera, pedal curves, reward beats, mission pacing | as found | 8 | Before/after numbers, owner play |
+| 10 | Docs, attribution, real-device checklist, PR ready | docs | 9 | Owner iPhone run |
+
+Units 3–6 run in parallel, each in its own git worktree (workflow wave 3). Unit 7 starts when units 1 and 2 land.
+
+## Missions (v1)
+
+1. Validation pass: a bobtail fresh off the line runs the 0–60, stop, U-turn and speed-bump circuit, from Zanegler's footage.
+2. End of line to the outbound rows.
+3. Megacharger top-up.
+4. Cells next door: a campus trailer move with an unload.
+5. Grade validation: loaded up USA Parkway to the summit and back.
+6. Drop and hook at a TRIC warehouse.
+7. First truck to the customer.
+8. Live unload at a TRIC warehouse.
+9. The longest real-scale delivery that fits the 20-minute cap.
+
+The map worker sets destinations from measured route times.
+
+## Not in v1
+
+Ambient traffic, night and weather. Revisit after unit 9, with owner feedback.
