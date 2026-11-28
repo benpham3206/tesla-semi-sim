@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 node --check sim.js
+# world.js is an ES module; --check alone would parse a .js file as CommonJS.
+node --input-type=module --check - < world.js
 # Inline game module in index.html: syntax only, the 3D view itself needs a browser.
 game=$(sed -n '/^<script type="module">$/,/^<\/script>$/p' index.html | sed '1d;$d')
 test -n "$game" || { echo 'check: no <script type="module"> block found in index.html' >&2; exit 1; }

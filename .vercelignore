@@ -1,6 +1,7 @@
 *
 !index.html
 !sim.js
+!world.js
 !icon.png
 !manifest.webmanifest
 !vercel.json
@@ -9,6 +10,11 @@
 !vendor/three/three.module.min.js
 !vendor/three/three.core.min.js
 !vendor/three/LICENSE
+!vendor/three/addons
+!vendor/three/addons/objects
+!vendor/three/addons/objects/Sky.js
+!vendor/three/addons/utils
+!vendor/three/addons/utils/BufferGeometryUtils.js
 !scripts
 !scripts/project
 !scripts/project/build
