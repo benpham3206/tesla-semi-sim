@@ -36,4 +36,6 @@ Run `make verify && make test`.
 
 For the cockpit, touch, and sound checks, run `node tests/cockpit.test.js` with Node 22 or newer and Chrome installed. Set `CHROME_BIN` if Chrome is in a custom location. Pass a site URL as the first argument to check a hosted build instead. The check opens an isolated headless browser and saves screenshots in a temporary folder. It checks phone and tablet layouts and the browser audio signal. It does not check speakers, frame rate, or touch feel on real devices.
 
+For runtime cost, run `node tools/perf-probe.mjs` with Playwright installed. Add `--dist` to probe the built package. It plays a scripted shift under iPhone, iPad, Galaxy and desktop profiles and reports frame time, draw calls, triangles, heap, pixel ratio, startup time and bytes per camera view. It flags more than 120 draws, more than 250k triangles, or a desktop p95 frame over 16.7 ms. Headless Chromium draws with SwiftShader on the CPU, so treat the counts as reliable and the timings as a same-machine regression signal, not a device benchmark. `tools/perf-baseline.json` holds the first recorded run.
+
 Read `GOAL.md`, `ARCHITECTURE.md`, `STATUS.md`, and `AGENTS.md` for project context and working rules.
