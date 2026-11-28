@@ -282,7 +282,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   // The board's focal mission: a run in progress, else the first unlocked mission not yet delivered, else the first
   // with stars still to earn.
-  const focusId = () => saved?.id ?? (LIST.find(m => unlocked(m) && !done(m.id)) ?? LIST.find(m => career.missions[m.id].stars < 3) ?? LIST[0]).id;
+  const focusId = () => saved?.id ?? (LIST.find(m => unlocked(m) && !done(m.id)) ?? LIST.find(m => career.missions[m.id]?.stars < 3) ?? LIST[0]).id;
 
   function select(id, instant = false) {
     const m = byId.get(id), changed = id !== selected, row = rows.get(id);
@@ -410,6 +410,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     el.resReason.textContent = failText || 'The run ended before the delivery.';
     const stars = [...el.resStars.children];
     stars.forEach((s, i) => { s.classList.toggle('on', i < r.stars); s.removeAttribute('data-land'); });
+    el.resStars.setAttribute('aria-label', `${r.stars} of 3 stars`);
     el.resBest.hidden = !newBest;
     el.resHighlights.replaceChildren(...(r.highlights ?? []).slice(0, 4).map((h, i) => {
       const li = document.createElement('li');
@@ -443,7 +444,15 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   const objText = roller(el.obj), objDist = counter(el['ui-dist']), battPct = counter(el.battPct);
   const sectionLabel = roller(el['ui-section-label']), sectionValue = counter(el['ui-section-value'], { duration: 500, stagger: 40 });
   const warnText = roller(el['ui-warn-text']);
-  const show1 = (node, on) => put(node, 'hidden', !on, v => { node.hidden = v; });
+  // HUD pieces arrive from just above (CSS) and leave the same way before they are hidden.
+  const leaving = new Map();
+  const show1 = (node, on) => put(node, 'hidden', !on, hide => {
+    clearTimeout(leaving.get(node));
+    node.removeAttribute('data-leaving');
+    if (!hide || reduced.matches || node.hidden) { node.hidden = hide; return; }
+    node.setAttribute('data-leaving', '');
+    leaving.set(node, setTimeout(() => { node.hidden = true; node.removeAttribute('data-leaving'); }, 180));
+  });
   const data = (node, key, value) => put(node, key, value, v => { node.dataset[key] = v; });
 
   function resetHud() {
