@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="vendor/three/three.core.min.js">
 <title>Tesla Semi Sim</title>
 <style>
   :root { --red: #e82127; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
@@ -148,6 +151,8 @@
     .pedal { height: 104px; } #accel { height: 124px; } .steer { height: 84px; } .knob { top: 10px; }
     .speed b { font-size: 24px; }
   }
+  #stats { position: absolute; top: env(safe-area-inset-top); left: env(safe-area-inset-left); margin: 0; padding: 2px 6px;
+    background: rgba(0, 0, 0, .6); color: var(--ok); font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -237,10 +242,10 @@
 
 <div class="overlay" id="rotate"><div class="sheet"><h1>Rotate your phone</h1><p>Tesla Semi Sim plays in landscape.</p></div></div>
 
-<script src="vendor/three.min.js"></script>
 <script src="sim.js"></script>
-<script>
-'use strict';
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<script type="module">
+import * as T from 'three';
 const { WORLD, PARAMS, LOADS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
@@ -492,21 +497,30 @@ const audio = {
 };
 
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
-const T = THREE, P = PARAMS;
+const P = PARAMS;
+// Device tier, read once. A touch-first screen with a short side under 600 CSS px is a phone. A phone is already sharp
+// at 1.35x and a tablet at 1.25x: a third to a half of the fill a full 2-3x costs, on GPUs that throttle long before
+// a desktop's. min is the floor adaptive resolution may shed to.
+// ceiling: a desktop window moved to a screen with another devicePixelRatio keeps the first screen's cap.
+const touchFirst = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches;
+const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
+  : Math.min(screen.width, screen.height) < 600 ? { max: 1.35, min: 0.7, shadow: 1024 } : { max: 1.25, min: 0.7, shadow: 1024 };
 let renderer;
-try { renderer = new T.WebGLRenderer({ canvas, antialias: true }); } catch (e) {
+// MSAA stays on: nothing post-processes the frame, and tile GPUs resolve it cheaply.
+try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) {
   $('start').querySelector('p').textContent = 'This browser cannot start WebGL, which the 3D view needs.'; $('go').hidden = true; throw e;
 }
+renderer.outputColorSpace = T.SRGBColorSpace;
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
 renderer.shadowMap.enabled = true;
 const scene = new T.Scene(), SKY = '#b9d3e8', cam = new T.PerspectiveCamera(50, 1, 1, 2500);
 scene.background = new T.Color(SKY); scene.fog = new T.Fog(SKY, 150, 1100);
 const sun = new T.DirectionalLight('#fff3dc', 2.6);
-sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = 0.3;
+sun.castShadow = true; sun.shadow.mapSize.setScalar(TIER.shadow); sun.shadow.normalBias = 0.3;
 Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
 scene.add(new T.HemisphereLight('#ffffff', '#5a6b4a', 1.8), sun, sun.target);
 
-function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); // capped: phones gain little above 2x and pay in GPU fill rate
+function resize() {   // keeps the pixel ratio adaptive resolution settled on, rather than snapping back to the cap
   renderer.setSize(innerWidth, innerHeight, false);
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
 }
@@ -770,6 +784,39 @@ function startOrRestart() {
 $('go').onclick = startOrRestart;
 $('again').onclick = () => { $('end').hidden = true; $('start').hidden = false; drawLoads(); };
 
+// ---------- Frame pacing: adaptive resolution and the ?debug=1 frame stats ----------
+// Sheds pixel ratio when the mean frame runs past 21 ms (under ~48 fps) and probes back up when frames have headroom.
+// Headroom is judged against the display's own refresh, because a 60 Hz screen never paces faster than 16.7 ms.
+// A probe that drops frames is undone and the next one waits twice as long, so a GPU on the edge settles instead of
+// reallocating the drawing buffer, a visible hitch, every few seconds.
+// ceiling: frame time cannot tell CPU from GPU cost, so CPU-bound frames also shed pixels they would not save.
+const stats = new URLSearchParams(location.search).get('debug') === '1'
+  ? document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'stats' })) : null;
+const adaptResolution = (() => {
+  const max = renderer.getPixelRatio(), min = Math.min(max, TIER.min), periods = [];
+  let sum = 0, frames = 0, shortest = Infinity, worst = 0, cooldown = 2.5, goodFor = 0, probeAfter = 3, probeFrom = 0;
+  const apply = ratio => { renderer.setPixelRatio(ratio); cooldown = 2; goodFor = 0; };
+  return dt => {
+    if (dt >= 0.25) return;   // frame() clamps tab-resume gaps to 0.25 s; they say nothing about the GPU
+    sum += dt; frames++; shortest = Math.min(shortest, dt); worst = Math.max(worst, dt); cooldown -= dt;
+    if (sum < 1) return;
+    const ms = sum / frames * 1000, ratio = renderer.getPixelRatio(), { calls, triangles } = renderer.info.render;
+    if (stats) stats.textContent = `${ms.toFixed(1)} ms mean  ${(worst * 1000).toFixed(1)} worst\n${ratio.toFixed(2)}x  ${calls} draws  ${triangles} tris`;
+    periods.push(Math.max(4, shortest * 1000)); if (periods.length > 10) periods.shift();   // shortest recent frames: the refresh
+    sum = frames = worst = 0; shortest = Infinity;
+    if (cooldown > 0) return;
+    const good = ms < Math.min(18, Math.min(...periods) * 1.1);   // paced at the refresh: 16.7-17.5 ms at 60 Hz, 8.3-9 at 120 Hz
+    if (probeFrom) {
+      const from = probeFrom; probeFrom = 0;
+      if (!good) { probeAfter = Math.min(48, probeAfter * 2); return apply(from); }
+      probeAfter = 3;
+    }
+    if (ms > 21) { goodFor = 0; if (ratio > min) apply(Math.max(min, ratio - (ms > 34 ? 0.25 : 0.12))); }
+    else if (!good) goodFor = 0;
+    else if (++goodFor >= probeAfter && ratio < max) { probeFrom = ratio; apply(Math.min(max, ratio + 0.12)); }
+  };
+})();
+
 // ---------- Loop: fixed 60 Hz physics, interpolated rendering ----------
 let last = performance.now(), acc = 0;
 function frame(now) {
@@ -783,6 +830,7 @@ function frame(now) {
   hud();
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
   audio.update(s, input, lastView);
+  adaptResolution(dt);
   requestAnimationFrame(frame);
 }
 document.addEventListener('visibilitychange', () => {
@@ -792,6 +840,13 @@ document.addEventListener('visibilitychange', () => {
 });
 resize();
 s = Sim.createState(load); prev = snap(s);
+// tests/cockpit.test.js reads these by name, and module scope hides them from the page.
+Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
+  lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch } });
+// Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
+// so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
+await renderer.compileAsync(scene, cam);
+last = performance.now();
 requestAnimationFrame(frame);
 </script>
 </body>

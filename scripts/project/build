@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p dist/vendor
+mkdir -p dist/vendor/three
 cp index.html sim.js manifest.webmanifest icon.png dist/
-cp vendor/three.min.js dist/vendor/
+cp vendor/three/three.module.min.js vendor/three/three.core.min.js vendor/three/LICENSE dist/vendor/three/

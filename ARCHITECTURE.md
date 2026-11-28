@@ -12,16 +12,16 @@ Each `sim.js` step applies the longitudinal force model `m a = F_drive − F_bra
 ## Components
 
 - `sim.js` is pure and has no DOM access. It runs in Node and in the browser as a classic script, and exports through `module.exports` when available.
-- `index.html` handles input, the Three.js scene and cameras, the HUD, audio, and the saved best scores. It builds the scene once from `Sim.WORLD`, so the world has one definition.
-- `vendor/three.min.js` is Three.js 0.160.1, which still ships a classic-script build. It keeps the game free of a build step and a CDN.
+- `index.html` handles input, the Three.js scene and cameras, the HUD, audio, and the saved best scores. It builds the scene once from `Sim.WORLD`, so the world has one definition. Its game script is an ES module. Frame pacing lives there too: a device tier read once at boot sets the pixel-ratio cap and shadow-map size, adaptive resolution sheds and restores pixel ratio against the measured refresh, and every shader compiles before the first frame. `?debug=1` shows frame time, pixel ratio, draw calls and triangles.
+- `vendor/three/` holds the Three.js 0.172.0 ES module build (`three.module.min.js` imports `three.core.min.js`) and its license. An import map in `index.html` names it `three`, so the game needs no bundler or CDN. 0.172 matches the cohesion reference, `TriMPham98/iron-man-flight-simulator`. Add-ons go in `vendor/three/addons/` only when a feature needs one.
 - `manifest.webmanifest` and `icon.png` make the game installable to a phone home screen.
 - `tests/sim.test.js` uses Node assert for calibration and behavior contracts.
-- `tests/cockpit.test.js` checks local or hosted driving, touch, and audio behavior in an isolated Chrome process. `vercel.json` runs `scripts/project/build` to package only the five game assets in `dist/`.
+- `tests/cockpit.test.js` serves the repository over local HTTP, or checks a hosted URL, and drives touch, driving and audio in an isolated Chrome process. `vercel.json` runs `scripts/project/build` to package only the game assets in `dist/`.
 
 ## Invariant
 
 Physics never reads the DOM or frame time.
 
-## Upgrade path
+## Decisions
 
-Moving past Three.js 0.160 needs ES modules, which do not load from `file://`. Drop open-from-disk or add a bundler at that point.
+- The owner approved dropping open-from-disk in favour of ES modules, so add-ons such as the glTF loader are available without a bundler. ES modules do not load from `file://`; use a static server locally.

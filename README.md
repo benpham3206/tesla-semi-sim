@@ -6,7 +6,7 @@ Tesla Semi Sim is a landscape 3D phone game, played in the browser, where you co
 
 ## Run
 
-Open `index.html` directly, or run `python3 -m http.server` and browse to `http://localhost:8000`.
+Run `python3 -m http.server` and browse to `http://localhost:8000`. The game is an ES module, so opening `index.html` straight from disk does not work. Add `?debug=1` to show frame time, pixel ratio, draw calls and triangles.
 
 On a phone, hold it in landscape. Use Share → Add to Home Screen to launch it fullscreen with its own icon.
 
