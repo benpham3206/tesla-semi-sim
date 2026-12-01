@@ -32,7 +32,7 @@ The Vercel project is `tesla-semi-sim`. `vercel.json` runs `scripts/project/buil
 
 ## Verify
 
-Run `make verify && make test`.
+Run `make verify && make test`. `make test` includes `node tests/missions.test.js`, which drives all 9 missions and takes about 3 minutes.
 
 For the cockpit, touch, and sound checks, run `node tests/cockpit.test.js` with Node 22 or newer and Chrome installed. Set `CHROME_BIN` if Chrome is in a custom location. Pass a site URL as the first argument to check a hosted build instead. The check opens an isolated headless browser and saves screenshots in a temporary folder. It checks phone and tablet layouts and the browser audio signal. It does not check speakers, frame rate, or touch feel on real devices.
 

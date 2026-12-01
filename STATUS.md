@@ -26,7 +26,6 @@ Work paused at the owner's request. Everything finished is on `claude/tender-gau
 | Branch | State | Next step |
 | --- | --- | --- |
 | `claude/tender-gauss-7mpaoy-career-ui` | Career board, brief, HUD, pause, results, saved runs. Built, then fixed after review. | Merge at integration. Codes against the missions contract in the wave-3 workflow script. |
-| `claude/tender-gauss-7mpaoy-logic-wip` | `sim.js` world v2 (spatial index, several trailers, bumps and barrels) committed; `missions.js` and the mission bot are work in progress. | Finish `missions.js` against the real-scale `map.js` ids (ADR mission table), then the bot must complete every mission in 20 sim minutes or less. |
 | `claude/tender-gauss-7mpaoy-offline-csp` | Service worker, strict CSP and security headers, build that moves inline scripts out. Verified offline and with zero CSP violations. | Merge after `index.html` settles. Keep the 5-line registration block. Rebuild the import-map hash if it changes. |
 
 ### Not started or lost at the pause
@@ -52,16 +51,34 @@ Work paused at the owner's request. Everything finished is on `claude/tender-gau
    - Render clips for the owner to judge on iPhone, iPad and Mac.
 5. Release-bar checklist in `docs/plan.md`, then the owner's device sign-off.
 
+## Integration (2026-12-01)
+
+World, cab, audio, career UI, offline/CSP and the logic stream (`missions.js`, `sim.js` world v2) are merged and wired. The board starts real missions at their start slots. The HUD, cab nav, results, saves and audio cues read the `missions.js` contract. The mission bot is now `tests/missions.test.js` and runs in `make test`.
+
+Defect found at integration: the browser added parked Semis to the collision world, but the bot drove without them. With them, missions 6, 8 and 9 crashed 4 s after the start and never finished, and mission 7 hit a neighbour. Each outbound slot had a parked Semi 4.2 m away. Rigs leave the row turning right, and a Semi left 12.6 m away on that side was still hit. `missions.js` now places the parked Semis in `Missions.world`, keeping clear of every slot (12 m, 17 m on the exit side). `world.js` draws that list. One parked Semi remains, at the north end of the row.
+
+### What remains
+
+- The outbound row looks emptier now. Dressing it again needs the map to have spare stalls that no mission uses.
+- Release bar in `docs/plan.md`: real devices, iOS Safari offline, frame time on hardware, and the audio pass to the owner's bar.
+- Nobody has played a whole mission by hand in the browser. Only the bot has completed them, in Node.
+
+### Next bottleneck
+
+Play every mission by hand on the bar devices and tune fairness: par times, docking tolerances and warnings.
+
 ## Evidence
 
 | Check | Result |
 | --- | --- |
-| `make verify check test` | Pass |
+| `make verify check test build` | Pass. `test` runs `tests/sim.test.js` and `tests/missions.test.js`; `build` precaches 36 files |
 | `node tests/sim.test.js` | Pass: 0–60 mph in 21.1 s; 1.70 kWh/mi; loaded 50–0 mph in 55 m |
-| `node tests/cockpit.test.js` | Pass after integration of world, cab, audio, career UI and offline/CSP, with the logic branch's `missions.js` and `sim.js` served alongside (not yet merged) |
-| `tools/perf-probe.mjs` (built `dist/`) | Worst 48 draws, 107k triangles across 4 profiles and 3 views; budgets 120 and 250k |
+| `node tests/missions.test.js` | Pass. All 9 missions complete with 3 stars and no collisions, the same times as before the parked Semis joined the collision world. Longest is 17.2 sim min (cap 20). Every run replays identically, both straight through and from a mid-mission snapshot. About 15 µs per `Missions.update`, 2 min 40 s wall time |
+| `node tests/cockpit.test.js` | Pass on the merged branch. It now also checks: mission 1 spawns on its start slot; the HUD objective and the cab nav route come from the run; the drawn parked Semis are the colliding ones; pagehide saves the run where it stands |
+| Perf along mission routes (built `dist/`, 844×390, SwiftShader) | 80 points sampled every 75 sim s from the bot's driven paths in all 9 missions, each in Cab, Top and Chase. Worst: 60 draws and 139k triangles (budgets 120 and 250k). Frame time not measured |
+| Missions 1 and 6 played through the UI (built `dist/`) | Board, mission row and Go, then scripted keys for about 8 s. The rig spawned on its slot (mission 6 coupled). The HUD and cab nav showed the objective and route. Collisions: 0. `semi.run.v1` restored to the same mission |
+| Offline and CSP | Built `dist/` with the `vercel.json` headers. After the service worker took control, an offline reload started a mission. 0 CSP violations, 0 page errors. Not checked on iOS Safari |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
-| Offline install and CSP | Built `dist/` with the `vercel.json` headers: `node tests/cockpit.test.js` passes under the CSP (integration, with logic-branch `missions.js`/`sim.js` served alongside). Offline reload not re-checked after integration; not checked on iOS Safari |
 | Real devices | Not yet checked |
 
 ## References
