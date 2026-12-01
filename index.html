@@ -31,21 +31,20 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 
   .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
     padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); pointer-events: none; }
-  .steer { pointer-events: auto; width: min(44vw, 300px); height: 96px; border-radius: 48px; background: var(--panel); position: relative; touch-action: none; }
-  .steer::before { content: "STEER"; position: absolute; top: 6px; left: 0; right: 0; text-align: center; color: var(--dim); font-size: 10px; letter-spacing: .1em; }
-  .steer .track { position: absolute; left: 48px; right: 48px; top: 50%; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
-  .knob { position: absolute; top: 14px; left: 50%; width: 68px; height: 68px; margin-left: -34px; border-radius: 50%;
+  .steer { pointer-events: auto; width: min(32vw, 300px); height: 88px; border-radius: 44px; background: var(--panel); position: relative; touch-action: none; }
+  .steer::before { content: "Steer"; position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; color: var(--ui-ink3); font-size: 11px; line-height: 14px; }
+  .steer .track { position: absolute; left: 44px; right: 44px; top: 36px; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
+  .knob { position: absolute; top: 6px; left: 50%; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #4a5260, #20252d); border: 2px solid rgba(255,255,255,.25); will-change: transform; }
-  .knob::after { content: ""; position: absolute; left: 50%; top: 6px; width: 4px; height: 16px; margin-left: -2px; background: var(--red); border-radius: 2px; }
+  .knob::after { content: ""; position: absolute; left: 50%; top: 5px; width: 4px; height: 16px; margin-left: -2px; background: var(--red); border-radius: 2px; }
   .right { pointer-events: auto; display: flex; gap: 10px; align-items: flex-end; }
-  .pedal { width: 76px; height: 132px; border-radius: 18px; background: var(--panel); position: relative; overflow: hidden; touch-action: none;
-    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+  .pedal { width: 60px; height: clamp(84px, 12vh, 120px); border-radius: 18px; background: var(--panel); position: relative; overflow: hidden; touch-action: none;
+    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; font-weight: 600; font-size: 14px; }
   .pedal i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .45; }
   .pedal span { position: relative; }
   #brake i { background: var(--red); }
-  #accel { height: 160px; }
   #accel i { background: var(--ok); }
-  #gear { width: 60px; height: 60px; border-radius: 50%; background: var(--panel); font-size: 18px; font-weight: 800; align-self: center; }
+  #gear { width: 52px; height: 52px; border-radius: 50%; background: var(--panel); font-size: 16px; font-weight: 700; align-self: center; }
   #gear.r { background: var(--red); }
 
   .toast { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); background: rgba(13, 15, 19, .9); padding: 10px 16px; border-radius: 12px;
@@ -131,10 +130,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-obj-progress { position: absolute; inset: auto 0 0; height: 3px; background: rgba(255, 255, 255, .12); display: none; }
   .hud[data-progress="true"] .ui-obj-progress { display: block; }
   #ui-progress { position: absolute; inset: 0; background: var(--ui-ink); transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
-  .ui-section { position: relative; display: grid; grid-template-columns: auto auto; align-items: baseline; justify-content: space-between;
-    column-gap: 20px; min-width: 196px; padding: 8px 14px 9px; overflow: hidden; animation: ui-drop .35s var(--arrive) both; }
+  .ui-section { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 20px;
+    padding: 0 14px 9px 42px; animation: ui-drop .35s var(--arrive) both; }
   #ui-section-label { font-size: 13px; color: var(--ui-ink2); }
-  #ui-section-value { font-size: 22px; font-weight: 600; line-height: 1.1; transition: color .2s; }
+  #ui-section-value { font-size: 20px; font-weight: 600; line-height: 1.1; transition: color .2s; }
   .ui-section[data-tone="reward"] #ui-section-value, .ui-section[data-tone="reward"] #ui-section-label { color: var(--ui-green); }
   .ui-section[data-tone="near"] #ui-section-value { color: var(--ui-amber); }
   .ui-section[data-tone="over"] #ui-section-value { color: var(--red); }
@@ -148,9 +147,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   #ui-warn-icon { flex: none; width: 16px; height: 16px; }
   .hud [data-leaving] { animation: ui-leave .18s ease-in both; }
   .tools { grid-column: 3; justify-self: end; display: flex; gap: 6px; pointer-events: auto; }
-  .tools button { display: grid; place-items: center; background: var(--ui-hud); min-width: 44px; height: 44px; padding: 0 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-  .tools #snd[aria-pressed="false"] { text-decoration: line-through; }
-  #pause svg { width: 16px; height: 16px; }
+  .tools button { display: grid; place-items: center; background: var(--ui-hud); min-width: 44px; height: 44px; padding: 0; border-radius: 12px; }
+  .tools svg { width: 22px; height: 22px; }
+  #snd .off, #snd[aria-pressed="false"] .on { display: none; } #snd[aria-pressed="false"] .off { display: block; }
 
   /* Screens over the scene. Only the current one is visible; each keeps its layout so rows can be measured. */
   .ui-screen { position: absolute; inset: 0; padding: var(--st) var(--sr) var(--sb) var(--sl); visibility: hidden; opacity: 0;
@@ -180,12 +179,12 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-list button, .ui-list button * { touch-action: pan-y; }
   .ui-list-sel { position: absolute; top: 0; left: 8px; right: 8px; border-radius: 10px; background: var(--ui-s2); pointer-events: none;
     transition: transform .32s var(--travel), height .32s var(--travel); }
-  .ui-mission { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 38px; align-items: center; gap: 10px;
+  .ui-mission { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 44px; align-items: center; gap: 10px;
     width: 100%; min-height: 48px; padding: 0 12px; border-radius: 10px; background: none; text-align: left; }
   .ui-n { font-size: 13px; color: var(--ui-ink3); font-variant-numeric: tabular-nums; }
   .ui-t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 500; }
   .ui-mission[aria-selected="true"] .ui-t { font-weight: 600; }
-  .ui-mark { display: flex; gap: 2px; color: var(--ui-ink4); }
+  .ui-mark { display: flex; justify-content: flex-end; gap: 2px; color: var(--ui-ink4); }
   .ui-mark > svg { width: 13px; height: 13px; }
   .ui-mark .ui-star { width: 12px; height: 12px; color: var(--ui-s4); }
   .ui-star.on { color: var(--ui-gold); }
@@ -204,6 +203,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-facts > div[hidden] { display: none; }
   .ui-facts dt { font-size: 12px; color: var(--ui-ink3); }
   .ui-facts dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #factPay { font-size: 22px; font-weight: 700; }
   .ui-facts .ui-fact-cargo { flex: 0 1 auto; }
   .ui-facts .ui-weight { margin-top: 0; font-size: 13px; font-weight: 400; color: var(--ui-ink3); }
   #briefNote { margin: 12px 0 0; font-size: 13px; color: var(--ui-ink3); }
@@ -215,6 +215,28 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-enter .ui-brief { animation: ui-rise .7s var(--arrive) .06s both; }
   .ui-enter .ui-mission { animation: ui-rise .45s var(--arrive) both; animation-delay: calc(.12s + var(--i) * 40ms); }
 
+  /* Board on a big screen: the list and the brief grow to fill it, and the brief keeps its facts and Drive at the foot. */
+  @media (min-width: 1100px) and (min-height: 700px) {
+    .ui-board { align-items: stretch; gap: 20px; padding: max(var(--st), 32px) max(var(--sr), 40px) max(var(--sb), 32px) max(var(--sl), 40px); }
+    .ui-career { flex-basis: 520px; } .ui-brief { flex-basis: 720px; padding: 36px; align-self: flex-end; }
+    .ui-career-head { padding: 24px 28px 14px; } .ui-career-title { font-size: 24px; } #careerPay { font-size: 24px; } #careerSub { font-size: 15px; }
+    .ui-list { padding: 0 12px 12px; } .ui-list-sel { left: 12px; right: 12px; border-radius: 12px; }
+    .ui-mission { min-height: 64px; padding: 0 16px; grid-template-columns: 24px minmax(0, 1fr) auto 56px; gap: 12px; }
+    .ui-n { font-size: 15px; } .ui-t { font-size: 18px; } .ui-best { font-size: 15px; } .ui-tag { font-size: 14px; }
+    .ui-mark > svg { width: 17px; height: 17px; } .ui-mark .ui-star { width: 16px; height: 16px; }
+    .ui-tip, .ui-foot { font-size: 13px; padding-left: 28px; padding-right: 28px; }
+    .ui-eyebrow { font-size: 15px; } .ui-b-title { font-size: 44px; margin-top: 8px; } .ui-b-text { margin-top: 12px; font-size: 19px; }
+    .ui-facts { gap: 40px; margin-top: auto; padding-top: 24px; } .ui-facts dt { font-size: 14px; } .ui-facts dd { font-size: 24px; } .ui-facts .ui-weight { font-size: 15px; }
+    #factPay { font-size: 40px; line-height: 1; } .ui-facts > div:last-child { margin-left: auto; text-align: right; }
+    .ui-brief-actions { margin-top: 28px; } .ui-primary { min-height: 64px; font-size: 20px; } .ui-secondary { min-height: 64px; font-size: 18px; }
+  }
+  /* Board on a phone in landscape: the list gets the height, so the tips go and the footer shrinks to the Credits link. */
+  @media (max-height: 420px) {
+    .ui-career-head { padding: 10px 16px 6px; } .ui-tip, .ui-foot > span { display: none; }
+    .ui-foot { padding: 0 8px 2px; } .ui-mission { min-height: 44px; }
+    .ui-brief { padding: 16px 20px; } .ui-b-title { font-size: 22px; } .ui-facts { margin-top: 10px; } .ui-brief-actions { margin-top: 14px; }
+  }
+
   /* Pause and results: one card over the orbiting rig. */
   .ui-center-screen { display: grid; place-items: center; background: rgba(8, 10, 13, .55); }
   .ui-pause-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
@@ -223,31 +245,32 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   #resStatus { font-size: 13px; font-weight: 600; color: var(--ui-green); }
   #results[data-done="false"] #resStatus { color: var(--red); }
   #resTitle { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.25; }
-  .ui-res-stars { display: flex; gap: 8px; margin-top: 14px; }
+  .ui-res-stars { display: flex; gap: 8px; margin-top: 12px; }
   .ui-res-stars .ui-star { position: relative; width: 36px; height: 36px; }
   .ui-res-stars .ui-star svg { position: absolute; inset: 0; color: var(--ui-s4); }
   .ui-res-stars .ui-star svg + svg { color: var(--ui-gold); opacity: 0; }
   .ui-res-stars .ui-star.on svg + svg { opacity: 1; }
   .ui-play .ui-res-stars .ui-star.on:not([data-land]) svg + svg { opacity: 0; }
   .ui-res-stars .ui-star[data-land] svg + svg { animation: ui-land .5s var(--arrive) both; }
-  .ui-res-score { display: flex; align-items: baseline; gap: 12px; margin-top: 14px; }
-  #resScore { font-size: 44px; font-weight: 700; line-height: 1; }
-  #resBest { font-size: 13px; font-weight: 600; color: var(--ui-gold); }
-  #resPay { margin-top: 8px; font-size: 17px; font-weight: 600; color: var(--ui-ink2); }
+  .ui-res-score { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 15px; color: var(--ui-ink3); }
+  #resScore { font-size: 17px; font-weight: 600; color: var(--ui-ink2); }
+  #resBest { margin-left: 4px; font-size: 13px; font-weight: 600; color: var(--ui-gold); }
+  #resPay { margin-top: 12px; font-size: 56px; font-weight: 700; line-height: 1; color: var(--ui-ink); }
   #resReason { margin: 12px 0 0; font-size: 15px; color: var(--ui-ink2); }
   #results[data-done="true"] #resReason, #results[data-done="false"] :is(.ui-res-score, #resPay) { display: none; }
-  .ui-res-side { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  .ui-res-side { min-width: 0; align-self: center; }
   .ui-highlights { margin: 0; padding: 0; list-style: none; }
   .ui-highlights li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 15px; }
   .ui-highlights li + li { border-top: 1px solid rgba(255, 255, 255, .07); }
   .ui-hl-label { color: var(--ui-ink2); }
   .ui-hl-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .ui-highlights li[data-good] .ui-hl-value { color: var(--ui-green); }
-  .ui-res-actions { display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; margin-top: 16px; }
+  .ui-res-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; }
   .ui-play .ui-results-card { animation: ui-rise .8s var(--arrive) both; }
   .ui-play .ui-highlights li { animation: ui-rise .6s var(--arrive) both; animation-delay: calc(1.5s + var(--i) * 60ms); }
   .ui-play #resBest { animation: ui-drop .4s var(--arrive) 2.4s both; }
   @media (max-width: 600px) { .ui-results-card { grid-template-columns: 1fr; gap: 16px; } }
+  @media (max-height: 420px) { .ui-results-card { gap: 12px 24px; padding: 16px 20px; } .ui-highlights li { padding: 7px 0; } #resPay { font-size: 48px; } .ui-primary, .ui-secondary { min-height: 48px; } }
   @media (prefers-reduced-motion: reduce) {
     .hud *, .ui-screen *, .ui-screen { animation: none !important; transition: none !important; }
   }
@@ -267,20 +290,13 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   /* ===== end career UI ===== */
 
   body[data-view="cab"] .ui-speed { display: none; }
-  body[data-view="cab"] .steer { height: 72px; width: min(32vw, 300px); }
-  body[data-view="cab"] .knob { top: 2px; }
-  body[data-view="cab"] :is(.pedal, #accel) { width: 60px; height: clamp(84px, 12vh, 120px); }
-  body[data-view="cab"] #gear { width: 52px; height: 52px; font-size: 16px; }
   body[data-view="cab"] .controls :where(.steer, .pedal, #gear) { box-shadow: inset 0 0 0 1px oklch(0.55 0.02 250); }
 
-  button:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid var(--ui-ink); outline-offset: 2px; }
   button:active { transform: scale(.94); }
   @media (hover: hover) and (pointer: fine) { .tools button:hover, #gear:hover { background: #2a3038; } }
   @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 
-  @media (max-height: 420px) and (orientation: landscape) {
-    .pedal { height: 104px; } #accel { height: 124px; } .steer { height: 84px; } .knob { top: 10px; }
-  }
   #stats { position: absolute; top: env(safe-area-inset-top); left: env(safe-area-inset-left); margin: 0; padding: 2px 6px;
     background: rgba(0, 0, 0, .6); color: var(--ok); font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
 </style>
@@ -300,15 +316,15 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   <div class="ui-center">
     <div class="ui-pill ui-obj" id="ui-obj" role="status">
       <div class="ui-obj-main"><span class="ui-arrow" id="arrow" aria-hidden="true"></span><span id="obj"></span><span id="ui-dist" hidden></span><button class="ui-act" id="ui-act" type="button" hidden></button></div>
+      <div class="ui-section" id="ui-section" hidden><span id="ui-section-label"></span><b id="ui-section-value"></b><i class="ui-section-track"><b id="ui-section-bar"></b></i></div>
       <div class="ui-obj-detail"><span id="ui-detail"></span></div>
       <i class="ui-obj-progress"><b id="ui-progress"></b></i>
     </div>
-    <div class="ui-pill ui-section" id="ui-section" hidden><span id="ui-section-label"></span><b id="ui-section-value"></b><i class="ui-section-track"><b id="ui-section-bar"></b></i></div>
     <div class="ui-warn" id="ui-warn" role="alert" hidden><span id="ui-warn-icon"></span><span id="ui-warn-text"></span></div>
   </div>
   <div class="tools">
-    <button id="cam" aria-label="Change camera">CAM</button>
-    <button id="snd" aria-label="SND: Cab sound" aria-pressed="true">SND</button>
+    <button id="cam" aria-label="Change camera"></button>
+    <button id="snd" aria-label="Cab sound" aria-pressed="true"></button>
     <button id="pause" aria-label="Pause"></button>
   </div>
 </div>
@@ -318,8 +334,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   <div class="steer" id="steer" aria-label="Steering"><div class="track"></div><div class="knob" id="knob"></div></div>
   <div class="right">
     <button id="gear" aria-label="Toggle drive or reverse">D</button>
-    <div class="pedal" id="brake" aria-label="Brake"><i></i><span>BRAKE</span></div>
-    <div class="pedal" id="accel" aria-label="Accelerator"><i></i><span>GO</span></div>
+    <div class="pedal" id="brake" aria-label="Brake"><i></i><span>Brake</span></div>
+    <div class="pedal" id="accel" aria-label="Accelerator"><i></i><span>Go</span></div>
   </div>
 </div>
 
@@ -335,7 +351,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
     <div class="ui-list" id="missionList" role="listbox" aria-label="Missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
     <p class="ui-tip keys">WASD or arrows to drive, R gear, C camera, P pause, M sound</p>
     <p class="ui-tip home">Add to Home Screen to play fullscreen</p>
-    <p class="ui-foot">Fan-made. Not affiliated with or endorsed by Tesla, Inc. <button class="ui-link" id="creditsOpen" type="button">Credits</button></p>
+    <p class="ui-foot"><span>Fan-made. Not affiliated with or endorsed by Tesla, Inc.</span> <button class="ui-link" id="creditsOpen" type="button">Credits</button></p>
   </div>
   <div class="ui-brief" id="brief">
     <div class="ui-eyebrow"><span id="briefEyebrow"></span></div>
@@ -370,14 +386,14 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
       <div id="resStatus"></div>
       <h2 id="resTitle"></h2>
       <div class="ui-res-stars" id="resStars" role="img"></div>
-      <div class="ui-res-score"><b id="resScore"></b><span id="resBest" hidden>New best</span></div>
       <div id="resPay"></div>
+      <div class="ui-res-score"><span>Score</span><b id="resScore"></b><span id="resBest" hidden>New best</span></div>
       <p id="resReason"></p>
     </div>
     <div class="ui-res-side">
       <ul class="ui-highlights" id="resHighlights"></ul>
-      <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button">Retry</button><button class="ui-primary" id="resMain" type="button">Next mission</button></div>
     </div>
+    <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button">Retry</button><button class="ui-primary" id="resMain" type="button">Next mission</button></div>
   </div>
 </section>
 <dialog class="ui-credits" id="credits" aria-labelledby="creditsTitle">
@@ -689,7 +705,7 @@ function render(v, dt) {
 
   const view = !running ? 'Orbit' : s.gear < 0 ? 'Top' : CAMS[camMode], cut = view !== lastView;
   if (cut) {
-    document.body.dataset.view = view.toLowerCase(); $('cam').textContent = view === 'Top' && s.gear < 0 ? 'TOP' : CAMS[camMode].toUpperCase();
+    document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', `Camera: ${view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]}`);
     const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
   }
   const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);

@@ -31,9 +31,12 @@ const ICONS = {
   lock: 'M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96Z',
   pause: 'M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z',
   nav: 'M248,121.58a15.76,15.76,0,0,1-11.29,15l-.2.06-78,21.84-21.84,78-.06.2a15.77,15.77,0,0,1-15,11.29h-.3a15.77,15.77,0,0,1-15.07-10.67L41,61.41a1,1,0,0,1-.05-.16A16,16,0,0,1,61.25,40.9l.16.05,175.92,65.26A15.78,15.78,0,0,1,248,121.58Z',
+  camera: 'M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm-44,76a36,36,0,1,1-36-36A36,36,0,0,1,164,132Z',
+  sound: 'M160,32.25V223.69a8.29,8.29,0,0,1-3.91,7.18,8,8,0,0,1-9-.56l-65.57-51A4,4,0,0,1,80,176.16V79.84a4,4,0,0,1,1.55-3.15l65.57-51a8,8,0,0,1,10,.16A8.27,8.27,0,0,1,160,32.25ZM60,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H60a4,4,0,0,0,4-4V84A4,4,0,0,0,60,80Zm126.77,20.84a8,8,0,0,0-.72,11.3,24,24,0,0,1,0,31.72,8,8,0,1,0,12,10.58,40,40,0,0,0,0-52.88A8,8,0,0,0,186.74,100.84Zm40.89-26.17a8,8,0,1,0-11.92,10.66,64,64,0,0,1,0,85.34,8,8,0,1,0,11.92,10.66,80,80,0,0,0,0-106.66Z',
+  mute: 'M213.92,210.62a8,8,0,1,1-11.84,10.76L160,175.09v48.6a8.29,8.29,0,0,1-3.91,7.18,8,8,0,0,1-9-.56l-65.55-51A4,4,0,0,1,80,176.18V87.09L42.08,45.38A8,8,0,1,1,53.92,34.62Zm-27.21-55.46a8,8,0,0,0,11.29-.7,40,40,0,0,0,0-52.88,8,8,0,1,0-12,10.57,24,24,0,0,1,0,31.72A8,8,0,0,0,186.71,155.16Zm40.92-80.49a8,8,0,1,0-11.92,10.66,64,64,0,0,1,0,85.34,8,8,0,1,0,11.92,10.66,80,80,0,0,0,0-106.66ZM153,119.87a4,4,0,0,0,7-2.7V32.25a8.27,8.27,0,0,0-2.88-6.4,8,8,0,0,0-10-.16L103.83,59.33a4,4,0,0,0-.5,5.85ZM60,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H60a4,4,0,0,0,4-4V84A4,4,0,0,0,60,80Z',
   warning: 'M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z',
 };
-const icon = name => `<svg class="ui-icon" viewBox="0 0 256 256" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const icon = (name, cls = '') => `<svg class="ui-icon${cls}" viewBox="0 0 256 256" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
 // ---------- Formats ----------
 const clock = sec => { const t = Math.max(0, Math.round(sec)); return `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; };
@@ -196,6 +199,26 @@ function speedLimits(map) {
   };
 }
 
+// The first meaningful turn on the route from the rig: { d, dir } with dir -1 left, 1 right, or null. The one source
+// of "what next" for the objective pill and the cab nav screen.
+function manoeuvre(route) {
+  if (route.length < 3) return null;
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  let d = 0, acc = 0, start = 0, prev = Math.atan2(route[1][1] - route[0][1], route[1][0] - route[0][0]);
+  for (let i = 1; i < route.length - 1; i++) {
+    const sl = Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]); d += sl;
+    const a = Math.atan2(route[i + 1][1] - route[i][1], route[i + 1][0] - route[i][0]);
+    if (sl < 1) continue;
+    const da = wrap(a - prev); prev = a;
+    if (acc === 0) start = d;
+    acc += da;
+    if (Math.abs(acc) > 0.5) return { d: start, dir: acc > 0 ? 1 : -1 };
+    if (d - start > 60) acc = 0;
+  }
+  return null;
+}
+const routeLength = route => route.reduce((a, p, i) => i ? a + Math.hypot(p[0] - route[i - 1][0], p[1] - route[i - 1][1]) : a, 0);
+
 // The point `ahead` metres further along the route from where the rig is, so the arrow follows the road.
 function lookahead(route, x, y, ahead) {
   if (route.length < 2) return route[0] ?? null;
@@ -273,7 +296,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       if (!open) mark.innerHTML = icon('lock');
       else if (saved?.id === m.id || fresh.has(m.id)) { mark.className = 'ui-tag'; mark.textContent = saved?.id === m.id ? 'In progress' : 'New'; }
       else mark.innerHTML = [0, 1, 2].map(k => `<span class="ui-star${k < (rec?.stars ?? 0) ? ' on' : ''}">${icon('star')}</span>`).join('');
-      b.append(span('ui-n', String(m.n)), span('ui-t', m.title), mark, span('ui-best', rec ? clock(rec.bestTimeSec) : ''));
+      b.append(span('ui-n', String(m.n)), span('ui-t', m.title), span('ui-best', rec ? clock(rec.bestTimeSec) : ''), mark);
       b.onclick = () => select(m.id);
       rows.set(m.id, b);
       return b;
@@ -319,6 +342,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     el.go.hidden = !open;
     brief.go(resume ? 'Resume' : 'Drive');
     el.discard.hidden = !resume;
+    el.go.parentElement.hidden = el.go.hidden && el.discard.hidden;
   }
 
   function openBoard(focus = focusId()) {
@@ -412,7 +436,9 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     stars.forEach((s, i) => { s.classList.toggle('on', i < r.stars); s.removeAttribute('data-land'); });
     el.resStars.setAttribute('aria-label', `${r.stars} of 3 stars`);
     el.resBest.hidden = !newBest;
-    el.resHighlights.replaceChildren(...(r.highlights ?? []).slice(0, 4).map((h, i) => {
+    const seen = new Set();   // a stat with no value, or one the card already shows, is a blank or a repeat
+    const highlights = (r.highlights ?? []).filter(h => h.value != null && h.value !== '' && !seen.has(`${h.unit}:${h.value}`) && seen.add(`${h.unit}:${h.value}`));
+    el.resHighlights.replaceChildren(...highlights.slice(0, 4).map((h, i) => {
       const li = document.createElement('li');
       if (h.good) li.dataset.good = '';
       li.style.setProperty('--i', i);
@@ -459,7 +485,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     Object.assign(hud, {
       t: 0, poll: 0, routePoll: 0, limitPoll: 0, route: [], target: null, aim: null, text: null, detailUntil: 0,
       timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0, overFor: 0,
-      limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1,
+      limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
     });
     for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act']) show1(el[id], false);
     data(el['ui-obj'], 'detail', 'false');
@@ -517,12 +543,15 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       hud.poll = 0.1;
       const o = Missions.objective(run);
       hud.target = o.target;
+      const path = hud.route.length ? [[s.x, s.y], ...hud.route] : null;
+      hud.man = path && manoeuvre(path); hud.rem = path ? routeLength(path) : null;
+      const ahead = hud.man?.d ?? hud.rem ?? o.distanceM;
       if (o.text !== hud.text) { hud.text = o.text; objText(o.text); hud.detailUntil = hud.t + 6; }
       const detail = o.detail && hud.t < hud.detailUntil ? o.detail : '';
       put(el['ui-detail'], 'text', detail, v => { if (v) el['ui-detail'].textContent = v; });
       data(el['ui-obj'], 'detail', String(!!detail));
-      show1(el['ui-dist'], o.distanceM != null);
-      if (o.distanceM != null) objDist(miles(o.distanceM), o.distanceM);
+      show1(el['ui-dist'], ahead != null);
+      if (ahead != null) objDist(miles(ahead), ahead);
       data(el.hud, 'progress', String(o.progress != null));
       if (o.progress != null) put(el['ui-progress'], 'p', Math.round(o.progress * 200), () => { el['ui-progress'].style.transform = `scaleX(${clamp(o.progress, 0, 1)})`; });
       hud.timer = o.timer;
@@ -542,7 +571,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       const f = timer.limitSec > 0 ? timer.sec / timer.limitSec : null;
       data(section, 'tone', f > 1 ? 'over' : f > 0.85 ? 'near' : '');
       data(section, 'bar', String(f != null));
-      sectionLabel(timer.label); sectionValue(stopwatch(timer.sec), timer.sec, true);
+      sectionLabel(timer.limitSec > 0 ? `${/^par$/i.test(timer.label) ? 'Elapsed' : timer.label} · par ${clock(timer.limitSec)}` : timer.label); sectionValue(stopwatch(timer.sec), timer.sec, true);
       if (f != null) put(el['ui-section-bar'], 'f', Math.round(f * 200), () => { el['ui-section-bar'].style.transform = `scaleX(${clamp(f, 0, 1)})`; });
     }
 
@@ -597,6 +626,8 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   }
 
   el.pause.innerHTML = icon('pause');
+  $('cam').innerHTML = icon('camera');
+  $('snd').innerHTML = icon('sound', ' on') + icon('mute', ' off');
   el.arrow.innerHTML = icon('nav');
   el['ui-warn-icon'].innerHTML = icon('warning');
   el.resStars.innerHTML = [0, 1, 2].map(() => `<span class="ui-star">${icon('star')}${icon('star')}</span>`).join('');
@@ -606,7 +637,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   return {
     step, frame, primary, pause, hitch,
     target: () => screen === 'drive' ? hud.target : null,
-    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '' } : null,
+    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem } : null,
     fatal(message) { brief.text(message); el.go.hidden = true; el.briefNote.hidden = true; },
     get screen() { return screen; },
   };

@@ -6,7 +6,8 @@
 // buildCab(T, { params, map }) -> { group, mirrors, screens, spin, wheel(angle), eye, update(s, dt, nav) }
 //   group   interior meshes, add to the tractor body and show only in the cab view (3 draws)
 //   mirrors exterior mirror heads, always visible (1 draw)
-//   nav     { route: [[x,y],...] | null, target: [x,y] | null, dest: string } read at <= 15 Hz
+//   nav     { route: [[x,y],...] | null, target: [x,y] | null, man: { d, dir } | null, rem: metres | null } read at <= 15 Hz;
+//           man and rem come from ui.js, the one source the objective pill also reads, so the two never disagree
 // Screens redraw only when a shown value changes, and at most every 66 ms.
 
 const W = 512, H = 384, MIN_GAP = 0.066;
@@ -184,35 +185,28 @@ export function buildCab(T, { params: P, map }) {
   const bb = r => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of r) { a = Math.min(a, p[0]); c = Math.max(c, p[0]); b = Math.min(b, p[1]); d = Math.max(d, p[1]); } return [a, b, c, d]; };
   const roads = (map?.roads || []).map(r => ({ pts: r.pts, w: r.width || 7, box: bb(r.pts) }));
   const blds = (map?.buildings || []).filter(b => b.poly).map(b => ({ poly: b.poly, box: bb(b.poly) }));
-  const dist = d => d >= 0.2 * MI ? (d / MI).toFixed(d > 5 * MI ? 0 : 1) + ' mi' : Math.max(0, Math.round(d / FT / 50) * 50) + ' ft';
+  // The same steps as the HUD's distance (ui.js miles), so the pill and this screen read alike.
+  const dist = d => {
+    if (d < 0.1 * MI) { const ft = d / FT, step = ft < 200 ? 10 : 50; return `${Math.max(10, Math.round(ft / step) * step).toLocaleString('en-US')} ft`; }
+    return d < 10 * MI ? `${(d / MI).toFixed(1)} mi` : `${Math.round(d / MI)} mi`;
+  };
 
-  // First meaningful turn ahead on the route: { d, dir } with dir -1 left, 1 right, 0 straight, or null.
-  function manoeuvre(route) {
-    if (!route || route.length < 3) return null;
-    let d = 0, acc = 0, start = 0, prev = Math.atan2(route[1][1] - route[0][1], route[1][0] - route[0][0]);
-    for (let i = 1; i < route.length - 1; i++) {
-      const sl = Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]); d += sl;
-      const a = Math.atan2(route[i + 1][1] - route[i][1], route[i + 1][0] - route[i][0]);
-      if (sl < 1) continue;
-      const da = wrap(a - prev); prev = a;
-      if (acc === 0) start = d;
-      acc += da;
-      if (Math.abs(acc) > 0.5) return { d: start, dir: acc > 0 ? 1 : -1 };
-      if (d - start > 60) acc = 0;
-    }
-    return null;
-  }
+  // Draws text on one line, cut with an ellipsis to fit maxW.
+  const fit = (g, text, x, y, maxW) => {
+    let s = text;
+    while (s.length > 1 && g.measureText(s).width > maxW) s = s.slice(0, -2).trimEnd() + '…';
+    g.fillText(s, x, y);
+  };
 
   function drawRight(s, nav, dt) {
     const target = clamp(0.62 - Math.abs(s.v) * 0.016, 0.28, 0.62);
     zoom += (target - zoom) * clamp(dt * 1.5, 0, 1);
     const z = Math.round(zoom * 200) / 200;
     const route = nav?.route?.length ? nav.route : null, tgt = nav?.target || null;
-    const man = manoeuvre(route);
-    const rem = route ? route.reduce((a, p, i) => i ? a + Math.hypot(p[0] - route[i - 1][0], p[1] - route[i - 1][1]) : a, 0)
-      : tgt ? Math.hypot(tgt[0] - s.x, tgt[1] - s.y) : 0;
+    const man = nav?.man || null;
+    const rem = nav?.rem ?? (tgt ? Math.hypot(tgt[0] - s.x, tgt[1] - s.y) : 0);
     const key = [(s.x * 0.5) | 0, (s.y * 0.5) | 0, (s.th * 60) | 0, z, route ? route.length : 0, route ? Math.round(route[route.length - 1][0]) : 0,
-      tgt ? tgt[0] | 0 : '', man ? (man.d / 10) | 0 : '', (rem / 10) | 0, nav?.dest || ''].join('|');
+      tgt ? tgt[0] | 0 : '', man ? (man.d / 10) | 0 : '', (rem / 10) | 0].join('|');
     if (key === nKey.v) return false;
     nKey.v = key;
     const g = N, fx = Math.cos(s.th), fy = Math.sin(s.th), rx = -fy, ry = fx, cx = W / 2, cy = H * 0.68;
@@ -246,15 +240,14 @@ export function buildCab(T, { params: P, map }) {
       g.save(); g.translate(40, 32); g.strokeStyle = '#f2f4f7'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(0, 20); g.lineTo(0, -4); g.lineTo(man.dir * 20, -4); g.stroke();
       g.beginPath(); g.moveTo(man.dir * 20, -18); g.lineTo(man.dir * 34, -4); g.lineTo(man.dir * 20, 10); g.closePath(); g.fill(); g.restore();
-      g.font = '600 36px system-ui, sans-serif'; g.fillText(dist(man.d), 92, 33);
+      g.font = '600 36px system-ui, sans-serif'; fit(g, dist(man.d), 92, 33, W - 92 - 20);
     } else {
-      g.font = '600 30px system-ui, sans-serif'; g.fillText(route || tgt ? 'Continue' : 'No route', 24, 33);
+      g.font = '600 30px system-ui, sans-serif'; fit(g, route || tgt ? 'Continue' : 'No route', 24, 33, W - 48);
     }
-    // bottom bar: destination and remaining distance
+    // bottom bar: distance left on the route; the objective's words stay on the HUD
     g.fillStyle = 'rgba(11,13,16,.92)'; g.fillRect(0, H - 52, W, 52);
     g.fillStyle = '#f2f4f7'; g.font = '500 24px system-ui, sans-serif'; g.textAlign = 'left';
-    g.fillText((nav?.dest || '').slice(0, 26), 20, H - 26);
-    g.fillStyle = '#8b94a0'; g.textAlign = 'right'; g.fillText(tgt || route ? dist(rem) : '', W - 20, H - 26);
+    if (tgt || route) fit(g, `${dist(rem)} to go`, 20, H - 26, W - 40);
     return true;
   }
 
