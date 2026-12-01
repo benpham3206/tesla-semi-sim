@@ -1,0 +1,616 @@
+// Career UI: the mission board and brief, the in-drive HUD, pause, results, and the saved run in progress.
+// It talks to missions.js only through its public API and owns every screen outside the cab. index.html keeps
+// input, the fixed-step loop and the renderer, and hands this module four hooks:
+//   drive(run, fresh)  drive run.s from now on; fresh means a new run rather than a resumed one
+//   park()             stop driving: pause, results or the board
+//   show(run)          put run.s behind the board as its backdrop
+//   cue(beat)          sound and haptics for a beat (coupled, impact, objective, section, reward, warning, star,
+//                      complete, fail)
+
+const CAREER_KEY = 'semi.career.v1', RUN_KEY = 'semi.run.v1';
+const MI = 1609.344, FT = 0.3048, LB = 0.45359237, MPH = 0.44704;
+const SAVE_EVERY = 5;           // seconds of driving between snapshots
+const RESULTS_AFTER = 700;      // ms between the run ending and the results card, so the orbit cut lands first
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Phosphor Icons 2.1.1, fill weight. MIT License, Copyright (c) 2023 Phosphor Icons.
+// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+// documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+// the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+// to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above
+// copyright notice and this permission notice shall be included in all copies or substantial portions of the
+// Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+// LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+// SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+// OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
+const ICONS = {
+  star: 'M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z',
+  lock: 'M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96Z',
+  pause: 'M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z',
+  nav: 'M248,121.58a15.76,15.76,0,0,1-11.29,15l-.2.06-78,21.84-21.84,78-.06.2a15.77,15.77,0,0,1-15,11.29h-.3a15.77,15.77,0,0,1-15.07-10.67L41,61.41a1,1,0,0,1-.05-.16A16,16,0,0,1,61.25,40.9l.16.05,175.92,65.26A15.78,15.78,0,0,1,248,121.58Z',
+  warning: 'M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM120,104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,192Z',
+};
+const icon = name => `<svg class="ui-icon" viewBox="0 0 256 256" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+// ---------- Formats ----------
+const clock = sec => { const t = Math.max(0, Math.round(sec)); return `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; };
+const stopwatch = sec => sec < 60 ? `${sec.toFixed(1)} s` : `${sec / 60 | 0}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
+const money = n => `$${Math.round(n).toLocaleString('en-US')}`;
+const pounds = kg => `${(Math.round(kg / LB / 100) * 100).toLocaleString('en-US')} lb`;
+const count = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+// A live distance in steps coarse enough to roll: 10 ft close in, 50 ft to a tenth of a mile, then tenths of a mile.
+function miles(m) {
+  if (m < 0.1 * MI) {
+    const ft = m / FT, step = ft < 200 ? 10 : 50;
+    return `${Math.max(10, Math.round(ft / step) * step).toLocaleString('en-US')} ft`;
+  }
+  return m < 10 * MI ? `${(m / MI).toFixed(1)} mi` : `${Math.round(m / MI)} mi`;
+}
+function valueText(value, unit) {
+  if (value == null || value === '') return '';
+  const n = typeof value === 'number' ? value : NaN;
+  const text = Number.isNaN(n) ? String(value)
+    : Number.isInteger(n) ? n.toLocaleString('en-US') : Math.abs(n) < 10 ? String(+n.toFixed(2)) : Math.abs(n) < 100 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US');
+  return unit ? `${text}${unit === '%' ? '' : ' '}${unit}` : text;
+}
+
+// ---------- Motion: numbers roll by digit, words roll in place (Stageshow Count and Roll) ----------
+// Each digit column is a window over a strip of three decades, so a digit passing 9 rolls on into 0. Columns are keyed
+// from the right, so a value that gains a digit keeps its other digits in place. Changed digits roll last digit first;
+// unchanged ones hold still. A new column rolls up from 0, which makes a total count up from nothing.
+const STRIP = '012345678901234567890123456789';
+const isDigit = ch => ch >= '0' && ch <= '9';
+const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text });
+function counter(el, { duration = 700, stagger = 45 } = {}) {
+  let text = null, value = 0, shape = null, cols = [], homing = 0;
+  el.classList.add('ui-count');
+  const put = (col, at, ms, delay) => {
+    col.at = at;
+    col.strip.style.transition = ms ? `transform ${ms}ms cubic-bezier(0.3, 0.75, 0.1, 1) ${delay}ms` : 'none';
+    col.strip.style.transform = `translateY(${-at}em)`;
+  };
+  return function set(next, nextValue = parseFloat(next.replace(/[^\d.-]/g, '')) || 0, instant = false) {
+    if (next === text) return;
+    const quick = instant || text === null || reduced.matches || !el.isConnected;
+    const unit = /^(.*\d)(\s*)([^\d\s.,:]+)$/.exec(next), head = unit ? unit[1] : next;
+    const digits = [...head].filter(isDigit).reverse().map(Number);   // by column from the right
+    const nextShape = head.replace(/\d/g, '0') + (unit ? unit[2] + unit[3] : '');
+    const born = new Set();
+    if (nextShape !== shape) {   // only a change of shape rebuilds; a plain change of digits keeps every node
+      const nodes = [];
+      let c = digits.length;
+      for (const ch of head) {
+        if (!isDigit(ch)) { nodes.push(span('ui-count-char', ch)); continue; }
+        if (!cols[--c]) {
+          const box = span('ui-count-digit', ''), strip = span('ui-count-strip', STRIP);
+          box.append(strip); cols[c] = { box, strip, d: 0, at: 10 }; born.add(c);
+        }
+        nodes.push(cols[c].box);
+      }
+      cols.length = digits.length;
+      if (unit) nodes.push(span(`ui-count-unit${unit[2] ? ' spaced' : ''}`, unit[3]));
+      el.replaceChildren(...nodes);
+      shape = nextShape;
+      // Re-inserted strips lose their transitions: pin each where it is, new ones at 0, and commit that first.
+      cols.forEach((col, k) => put(col, born.has(k) && !quick ? 10 : col.at, 0, 0));
+      void el.offsetWidth;
+    }
+    el.setAttribute('aria-label', next);
+    const up = nextValue >= value;
+    digits.forEach((d, c) => {
+      const col = cols[c];
+      if (quick) put(col, 10 + d, 0, 0);
+      else if (born.has(c)) put(col, 10 + d, duration, c * stagger);
+      else if (d !== col.d) {
+        const turn = from => up ? from + (d - col.d + 10) % 10 : from - (col.d - d + 10) % 10;
+        if (turn(col.at) < 0 || turn(col.at) > 29) { put(col, 10 + col.d, 0, 0); void col.strip.offsetWidth; }
+        put(col, turn(col.at), duration, c * stagger);
+      }
+      col.d = d;
+    });
+    text = next; value = nextValue;
+    // Once every digit has landed, move the strips back to the middle decade: the same figures, no visible change.
+    clearTimeout(homing);
+    if (!quick) homing = setTimeout(() => cols.forEach(col => put(col, 10 + col.d, 0, 0)), duration + stagger * cols.length + 60);
+  };
+}
+
+// A status word or sentence that changes rolls in place: the old line rises out as the new one rises in, and the
+// box eases to the new width, so whatever follows moves with it. Never two spans crossfading. `wrap` is for a
+// paragraph: it keeps its width and wraps, and the box reserves its lines in CSS so the card does not resize.
+function roller(el, { wrap = false } = {}) {
+  let text = null, current = null, done = 0;
+  el.classList.add('ui-roll');
+  if (wrap) el.classList.add('wrap');
+  return function set(next) {
+    if (next === text) return;
+    const item = span('ui-roll-item', next);
+    const quick = text === null || reduced.matches || !el.offsetParent;
+    text = next;
+    clearTimeout(done);
+    if (quick) { item.classList.add('still'); el.replaceChildren(item); current = item; el.style.width = ''; return; }
+    const from = el.getBoundingClientRect().width;
+    current.setAttribute('data-out', '');
+    el.append(item); current = item;
+    if (!wrap) {
+      el.style.width = `${from}px`;
+      const to = item.getBoundingClientRect().width;
+      void el.offsetWidth;
+      el.style.width = `${to}px`;
+    }
+    done = setTimeout(() => { for (const n of [...el.children]) if (n !== current) n.remove(); el.style.width = ''; }, 460);
+  };
+}
+
+// Writes to the DOM only when a value changes, so the 60 Hz HUD does not restyle what stayed the same.
+function writer() {
+  const last = new Map();
+  return (el, key, value, apply) => {
+    const k = `${el.id}:${key}`;
+    if (last.get(k) === value) return;
+    last.set(k, value);
+    apply(value);
+  };
+}
+
+// ---------- Career record: parsed at the storage boundary, trusted inside ----------
+function loadCareer() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(CAREER_KEY)); } catch {}
+  const num = (v, fallback) => Number.isFinite(v) ? v : fallback;
+  const missions = {};
+  for (const [id, r] of Object.entries(raw?.missions ?? {})) {
+    if (!r || typeof r !== 'object') continue;
+    missions[id] = { stars: clamp(Math.round(num(r.stars, 0)), 0, 3), bestScore: num(r.bestScore, 0), bestTimeSec: num(r.bestTimeSec, 0) };
+  }
+  return { missions, totalPay: Math.max(0, num(raw?.totalPay, 0)), deliveries: Math.max(0, Math.round(num(raw?.deliveries, 0))) };
+}
+const store = (key, value) => { try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch {} };
+
+// Road speed limits from the map, for the speeding cue. A coarse grid keeps each lookup to the few segments nearby,
+// so it costs the same on the compressed map and on a real-scale one.
+function speedLimits(map) {
+  const CELL = 200, grid = new Map(), key = (i, j) => i * 100003 + j;
+  for (const road of map?.roads ?? []) {
+    if (!(road.speed > 0) || !(road.pts?.length > 1)) continue;
+    const reach = (road.width || 12) / 2 + 3;
+    for (let k = 1; k < road.pts.length; k++) {
+      const [ax, ay] = road.pts[k - 1], [bx, by] = road.pts[k], seg = { ax, ay, bx, by, reach, speed: road.speed };
+      for (let i = Math.floor((Math.min(ax, bx) - reach) / CELL); i <= Math.floor((Math.max(ax, bx) + reach) / CELL); i++)
+        for (let j = Math.floor((Math.min(ay, by) - reach) / CELL); j <= Math.floor((Math.max(ay, by) + reach) / CELL); j++) {
+          const list = grid.get(key(i, j)); if (list) list.push(seg); else grid.set(key(i, j), [seg]);
+        }
+    }
+  }
+  return (x, y) => {   // the limit of the road whose centreline is nearest, or null off every road
+    let best = Infinity, limit = null;
+    for (const g of grid.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
+      const dx = g.bx - g.ax, dy = g.by - g.ay, t = clamp(((x - g.ax) * dx + (y - g.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const d = Math.hypot(g.ax + dx * t - x, g.ay + dy * t - y);
+      if (d < g.reach && d < best) { best = d; limit = g.speed; }
+    }
+    return limit;
+  };
+}
+
+// The point `ahead` metres further along the route from where the rig is, so the arrow follows the road.
+function lookahead(route, x, y, ahead) {
+  if (route.length < 2) return route[0] ?? null;
+  let best = Infinity, bi = 0, bt = 0;
+  for (let i = 0; i < route.length - 1; i++) {
+    const [ax, ay] = route[i], [bx, by] = route[i + 1], dx = bx - ax, dy = by - ay;
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = (ax + dx * t - x) ** 2 + (ay + dy * t - y) ** 2;
+    if (d < best) { best = d; bi = i; bt = t; }
+  }
+  let px = route[bi][0] + (route[bi + 1][0] - route[bi][0]) * bt, py = route[bi][1] + (route[bi + 1][1] - route[bi][1]) * bt, left = ahead;
+  for (let i = bi + 1; i < route.length; i++) {
+    const [qx, qy] = route[i], seg = Math.hypot(qx - px, qy - py);
+    if (seg >= left) return [px + (qx - px) * left / seg, py + (qy - py) * left / seg];
+    left -= seg; px = qx; py = qy;
+  }
+  return route[route.length - 1];
+}
+
+export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
+  const LIST = Missions.LIST, byId = new Map(LIST.map(m => [m.id, m]));
+  const career = loadCareer(), limitAt = speedLimits(map), put = writer();
+  const done = id => !!career.missions[id];
+  const unlocked = m => !m.unlockAfter || done(m.unlockAfter);
+  const el = Object.fromEntries(['hud', 'spd', 'batt', 'battPct', 'arrow', 'obj', 'pause', 'board', 'missionList', 'careerPay',
+    'careerSub', 'brief', 'briefEyebrow', 'briefTitle', 'briefText', 'factCargo', 'factWeight', 'factDist', 'factDistWrap',
+    'factPar', 'factPay', 'briefNote', 'go', 'goLabel', 'discard', 'pauseTitle', 'pauseTime', 'resume', 'restart',
+    'toCareer', 'results', 'resStatus', 'resTitle', 'resReason', 'resStars', 'resScore', 'resBest', 'resPay',
+    'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-limit', 'ui-limit-value', 'ui-obj', 'ui-dist', 'ui-detail',
+    'ui-progress', 'ui-act', 'ui-section', 'ui-section-label', 'ui-section-value', 'ui-section-bar', 'ui-warn',
+    'ui-warn-icon', 'ui-warn-text'].map(id => [id, $(id)]));
+
+  let screen = 'board', selected = null, run = null, runId = null, previewed = null, saved = restoreSaved();
+  let pendingAction = null, fresh = new Set();
+  const pending = [], later = [];
+
+  // ---------- Screens: board, drive, pause, ending (the beat before results), results ----------
+  function setScreen(next) { screen = next; document.body.dataset.ui = next; }
+
+  // ---------- Saved run ----------
+  function restoreSaved() {
+    let text = null;
+    try { text = localStorage.getItem(RUN_KEY); } catch {}
+    if (!text) return null;
+    try {
+      const r = Missions.restore(text, map), res = Missions.result(r);
+      if (byId.has(res.id) && !res.done && !res.failed) return { run: r, id: res.id };
+    } catch {}
+    store(RUN_KEY, null);
+    return null;
+  }
+  const save = () => { if (run && (screen === 'drive' || screen === 'pause')) store(RUN_KEY, Missions.snapshot(run)); };
+  addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+  // ---------- Board and brief ----------
+  const highlight = el.missionList.querySelector('.ui-list-sel'), rows = new Map();
+  const careerPay = counter(el.careerPay);
+  const brief = {
+    eyebrow: roller(el.briefEyebrow), title: roller(el.briefTitle), text: roller(el.briefText, { wrap: true }),
+    cargo: roller(el.factCargo), weight: roller(el.factWeight), dist: counter(el.factDist),
+    par: counter(el.factPar), pay: counter(el.factPay), go: roller(el.goLabel),
+  };
+
+  function drawBoard() {
+    const stars = Object.values(career.missions).reduce((n, r) => n + r.stars, 0);
+    careerPay(money(career.totalPay), career.totalPay);
+    el.careerSub.textContent = `${count(career.deliveries, 'delivery', 'deliveries')} · ${stars} of ${LIST.length * 3} stars`;
+    rows.clear();
+    el.missionList.replaceChildren(highlight, ...LIST.map((m, i) => {
+      const rec = career.missions[m.id], open = unlocked(m), b = document.createElement('button');
+      b.className = 'ui-mission'; b.type = 'button'; b.style.setProperty('--i', i);
+      b.dataset.state = !open ? 'locked' : rec ? 'done' : 'open';
+      b.setAttribute('role', 'option');
+      const mark = span('ui-mark', '');
+      if (!open) mark.innerHTML = icon('lock');
+      else if (saved?.id === m.id || fresh.has(m.id)) { mark.className = 'ui-tag'; mark.textContent = saved?.id === m.id ? 'In progress' : 'New'; }
+      else mark.innerHTML = [0, 1, 2].map(k => `<span class="ui-star${k < (rec?.stars ?? 0) ? ' on' : ''}">${icon('star')}</span>`).join('');
+      b.append(span('ui-n', String(m.n)), span('ui-t', m.title), mark, span('ui-best', rec ? clock(rec.bestTimeSec) : ''));
+      b.onclick = () => select(m.id);
+      rows.set(m.id, b);
+      return b;
+    }));
+  }
+
+  // The board's focal mission: a run in progress, else the first unlocked mission not yet delivered, else the first
+  // with stars still to earn.
+  const focusId = () => saved?.id ?? (LIST.find(m => unlocked(m) && !done(m.id)) ?? LIST.find(m => career.missions[m.id]?.stars < 3) ?? LIST[0]).id;
+
+  function select(id, instant = false) {
+    const m = byId.get(id), changed = id !== selected, row = rows.get(id);
+    selected = id;
+    for (const [rid, r] of rows) r.setAttribute('aria-selected', String(rid === id));
+    // One raised surface follows the selection, so it travels between rows rather than blinking from one to the next.
+    highlight.style.transition = instant || reduced.matches ? 'none' : '';
+    highlight.style.transform = `translateY(${row.offsetTop}px)`;
+    highlight.style.height = `${row.offsetHeight}px`;
+    if (changed) {   // scroll the list only; scrollIntoView can also move the fixed page on iOS
+      const list = el.missionList, top = row.offsetTop - 8, bottom = row.offsetTop + row.offsetHeight + 8;
+      const to = top < list.scrollTop ? top : bottom > list.scrollTop + list.clientHeight ? bottom - list.clientHeight : null;
+      if (to !== null) list.scrollTo({ top: to, behavior: instant || reduced.matches ? 'auto' : 'smooth' });
+    }
+    drawBrief(m, instant);
+    if (changed || !previewed) { previewed = saved?.id === id ? saved.run : Missions.create(id, map); show(previewed); }
+  }
+
+  function drawBrief(m, instant) {
+    const open = unlocked(m), resume = saved?.id === m.id, before = m.unlockAfter && byId.get(m.unlockAfter);
+    brief.eyebrow(resume ? `In progress · ${clock(saved.run.s.time)}` : `Mission ${m.n}`);
+    brief.title(m.title);
+    brief.text(m.brief);
+    brief.cargo(m.cargo.kg > 0 ? m.cargo.label : 'None');
+    brief.weight(m.cargo.kg > 0 ? pounds(m.cargo.kg) : 'Bobtail');
+    // Missions.LIST carries no distance; the fact shows only for a mission that adds distanceM.
+    el.factDistWrap.hidden = !(m.distanceM > 0);
+    if (m.distanceM > 0) brief.dist(miles(m.distanceM), m.distanceM, instant);
+    brief.par(clock(m.parSec), m.parSec, instant);
+    brief.pay(money(m.pay), m.pay, instant);
+    const note = !open ? `Deliver ${before.title} to unlock` : saved && !resume ? `Starting ends your run of ${byId.get(saved.id).title}` : '';
+    el.briefNote.textContent = note; el.briefNote.hidden = !note;
+    el.brief.dataset.locked = String(!open);
+    el.go.hidden = !open;
+    brief.go(resume ? 'Resume' : 'Drive');
+    el.discard.hidden = !resume;
+  }
+
+  function openBoard(focus = focusId()) {
+    clearLater();
+    setScreen('board');
+    drawBoard();
+    previewed = null; selected = null;
+    el.board.classList.remove('ui-enter');
+    if (!reduced.matches) { void el.board.offsetWidth; el.board.classList.add('ui-enter'); }
+    select(focus, true);
+  }
+
+  function begin(id) {   // a fresh run of mission id
+    if (saved) { saved = null; store(RUN_KEY, null); }
+    fresh.delete(id);
+    run = Missions.create(id, map); runId = id;
+    enterDrive(true);
+  }
+  function enterDrive(isFresh) {
+    clearLater();
+    document.activeElement?.blur?.();   // a focused button would swallow Space and Enter while driving
+    resetHud();
+    setScreen('drive');
+    drive(run, isFresh);
+    if (isFresh) save();
+  }
+
+  el.go.addEventListener('click', () => {
+    const m = byId.get(selected);
+    if (!m || !unlocked(m)) return;
+    if (saved?.id === m.id) { run = saved.run; runId = saved.id; saved = null; enterDrive(false); }
+    else begin(m.id);
+  });
+  el.discard.addEventListener('click', () => {
+    const id = saved.id;
+    saved = null; store(RUN_KEY, null);
+    drawBoard(); selected = null; previewed = null;
+    select(id);
+  });
+
+  // ---------- Pause ----------
+  const pauseClock = counter(el.pauseTime);
+  function pause() {
+    if (screen === 'drive') {
+      park(); save();
+      el.pauseTitle.textContent = byId.get(runId).title;
+      pauseClock(clock(run.s.time), run.s.time, true);
+      setScreen('pause');
+    } else if (screen === 'pause') enterDrive(false);
+  }
+  el.pause.addEventListener('click', pause);
+  el.resume.addEventListener('click', () => { if (screen === 'pause') enterDrive(false); });
+  el.restart.addEventListener('click', () => begin(runId));
+  el.toCareer.addEventListener('click', () => {   // the run stays saved, and waits on the board as its focal card
+    save(); saved = { run, id: runId }; run = null;
+    openBoard(saved.id);
+  });
+
+  // ---------- Results ----------
+  const resScore = counter(el.resScore, { duration: 900, stagger: 70 }), resPay = counter(el.resPay, { duration: 900, stagger: 70 });
+  let resultsMain = null, resultsAlt = null;
+  function clearLater() { later.splice(0).forEach(clearTimeout); el.results.classList.remove('ui-play'); }
+
+  function finish(failText) {
+    if (screen !== 'drive') return;
+    park();
+    setScreen('ending');
+    const r = Missions.result(run), m = byId.get(r.id), before = new Set(LIST.filter(unlocked).map(x => x.id));
+    const prevBest = career.missions[r.id]?.bestScore ?? 0;
+    store(RUN_KEY, null);
+    if (r.done) {
+      const rec = career.missions[r.id];
+      career.missions[r.id] = {
+        stars: Math.max(rec?.stars ?? 0, r.stars), bestScore: Math.max(rec?.bestScore ?? 0, r.score),
+        bestTimeSec: rec ? Math.min(rec.bestTimeSec, r.timeSec) : r.timeSec,
+      };
+      career.totalPay += r.pay; career.deliveries += 1;
+      store(CAREER_KEY, JSON.stringify(career));
+    }
+    fresh = new Set(LIST.filter(x => unlocked(x) && !before.has(x.id)).map(x => x.id));
+    cue(r.done ? 'complete' : 'fail');
+    later.push(setTimeout(() => showResults(r, m, r.done && prevBest > 0 && r.score > prevBest, failText), RESULTS_AFTER));
+  }
+
+  function showResults(r, m, newBest, failText) {
+    el.resStatus.textContent = r.done ? 'Delivered' : 'Mission failed';
+    el.results.dataset.done = String(r.done);
+    el.resTitle.textContent = m.title;
+    el.resReason.textContent = failText || 'The run ended before the delivery.';
+    const stars = [...el.resStars.children];
+    stars.forEach((s, i) => { s.classList.toggle('on', i < r.stars); s.removeAttribute('data-land'); });
+    el.resStars.setAttribute('aria-label', `${r.stars} of 3 stars`);
+    el.resBest.hidden = !newBest;
+    el.resHighlights.replaceChildren(...(r.highlights ?? []).slice(0, 4).map((h, i) => {
+      const li = document.createElement('li');
+      if (h.good) li.dataset.good = '';
+      li.style.setProperty('--i', i);
+      li.append(span('ui-hl-label', h.label), span('ui-hl-value', highlightText(h)));
+      return li;
+    }));
+    resultsMain = r.done ? () => openBoard() : () => begin(r.id);
+    resultsAlt = r.done ? () => begin(r.id) : () => openBoard(r.id);
+    el.resMain.textContent = !r.done ? 'Retry' : fresh.size ? 'Next mission' : 'Career';
+    el.resAlt.textContent = r.done ? 'Retry' : 'Career';
+    const still = reduced.matches;
+    resScore('0', 0, true); resPay('+$0', 0, true);
+    setScreen('results');
+    el.results.classList.remove('ui-play');
+    if (!still) { void el.results.offsetWidth; el.results.classList.add('ui-play'); }
+    // The story: the card arrives, the stars land one by one, then score and pay roll up. Reduced motion shows the
+    // poster frame at once. Retry and Next answer from the first frame.
+    const at = (ms, fn) => still ? fn() : later.push(setTimeout(fn, ms));
+    stars.forEach((s, i) => { if (i < r.stars) at(420 + i * 340, () => { s.setAttribute('data-land', ''); cue('star', i + 1); }); });
+    const after = 420 + Math.max(1, r.stars) * 340;
+    at(after, () => resScore(Math.round(r.score).toLocaleString('en-US'), r.score, still));
+    at(after + 160, () => { resPay(`+${money(r.pay)}`, r.pay, still); if (r.pay > 0) cue('pay'); });
+  }
+  el.resMain.addEventListener('click', () => resultsMain?.());
+  el.resAlt.addEventListener('click', () => resultsAlt?.());
+
+  // ---------- In-drive HUD ----------
+  const hud = {};
+  const objText = roller(el.obj), objDist = counter(el['ui-dist']), battPct = counter(el.battPct);
+  const sectionLabel = roller(el['ui-section-label']), sectionValue = counter(el['ui-section-value'], { duration: 500, stagger: 40 });
+  const warnText = roller(el['ui-warn-text']);
+  // HUD pieces arrive from just above (CSS) and leave the same way before they are hidden.
+  const leaving = new Map();
+  const show1 = (node, on) => put(node, 'hidden', !on, hide => {
+    clearTimeout(leaving.get(node));
+    node.removeAttribute('data-leaving');
+    if (!hide || reduced.matches || node.hidden) { node.hidden = hide; return; }
+    node.setAttribute('data-leaving', '');
+    leaving.set(node, setTimeout(() => { node.hidden = true; node.removeAttribute('data-leaving'); }, 180));
+  });
+  const data = (node, key, value) => put(node, key, value, v => { node.dataset[key] = v; });
+
+  function resetHud() {
+    Object.assign(hud, {
+      t: 0, poll: 0, routePoll: 0, limitPoll: 0, route: [], target: null, aim: null, text: null, detailUntil: 0,
+      timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0, overFor: 0,
+      limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1,
+    });
+    for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act']) show1(el[id], false);
+    data(el['ui-obj'], 'detail', 'false');
+    data(el.hud, 'progress', 'false');
+  }
+
+  function step(input, dt) {
+    if (screen !== 'drive') return;
+    const command = pendingAction ? { ...input, actions: pendingAction } : input;
+    pendingAction = null;
+    const events = Missions.update(run, command, dt);
+    if (events?.length) pending.push(...events);
+  }
+
+  function handle(e) {
+    if (e.type === 'objective') { hud.poll = 0; cue('objective'); }
+    else if (e.type === 'section' || e.type === 'reward') {
+      hud.beat = { text: e.text, value: valueText(e.value, e.unit), num: +e.value || 0, tone: e.type, until: hud.t + 3 };
+      cue(e.type, e);
+    } else if (e.type === 'warning') { hud.eventWarn = { text: e.text, tone: 'warn', until: hud.t + 3 }; cue('warning'); }
+    else if (e.type === 'fail') finish(e.text);
+    else if (e.type === 'complete') finish(null);
+    else if (e.type === 'sim') {
+      if (e.id === 'coupled') { hud.beat = { text: e.text || 'Coupled', value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('coupled'); }
+      else if (e.id === 'uncoupled') { hud.beat = { text: e.text || 'Trailer dropped', value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('uncoupled'); }
+      else if (e.id === 'collision' || e.id === 'jackknife') {
+        hud.eventWarn = { text: e.text || (e.id === 'jackknife' ? 'Jackknife · straighten the steering' : 'Collision'), tone: 'danger', until: hud.t + 2.5 };
+        cue('impact');
+      }
+    }
+  }
+
+  function frame(dt, upAng) {
+    if (screen !== 'drive' || !run) return;
+    for (const e of pending.splice(0)) { handle(e); if (screen !== 'drive') { pending.length = 0; return; } }
+    const s = run.s;
+    hud.t += dt;
+    if ((hud.saveClock += dt) >= SAVE_EVERY) { hud.saveClock = 0; save(); }
+
+    // Speed is a gauge, so it changes at once; the battery percentage rolls.
+    put(el.spd, 'text', Math.round(Math.abs(s.v) / MPH), v => { el.spd.textContent = v; });
+    const pct = clamp(s.batteryKWh / Sim.PARAMS.batteryKWh * 100, 0, 100), whole = Math.round(pct);
+    put(el.batt, 'fill', Math.round(pct * 4), () => { el.batt.style.transform = `scaleX(${pct / 100})`; });
+    if (whole !== hud.battery) {
+      if (hud.battery > whole && (whole === 15 || whole === 5))
+        hud.battWarn = { text: `Battery ${whole}% · find a charger`, tone: whole === 5 ? 'danger' : 'warn', until: hud.t + 4 };
+      hud.battery = whole;
+      battPct(`${whole}%`, whole);
+      data(el['ui-speed'], 'battery', whole <= 5 ? 'danger' : whole <= 15 ? 'warn' : '');
+    }
+
+    // The objective, its distance, progress and live section timer, polled at 10 Hz; the route at 2 Hz.
+    if ((hud.routePoll -= dt) <= 0) { hud.routePoll = 0.5; hud.route = Missions.route(run) ?? []; }
+    if ((hud.poll -= dt) <= 0) {
+      hud.poll = 0.1;
+      const o = Missions.objective(run);
+      hud.target = o.target;
+      if (o.text !== hud.text) { hud.text = o.text; objText(o.text); hud.detailUntil = hud.t + 6; }
+      const detail = o.detail && hud.t < hud.detailUntil ? o.detail : '';
+      put(el['ui-detail'], 'text', detail, v => { if (v) el['ui-detail'].textContent = v; });
+      data(el['ui-obj'], 'detail', String(!!detail));
+      show1(el['ui-dist'], o.distanceM != null);
+      if (o.distanceM != null) objDist(miles(o.distanceM), o.distanceM);
+      data(el.hud, 'progress', String(o.progress != null));
+      if (o.progress != null) put(el['ui-progress'], 'p', Math.round(o.progress * 200), () => { el['ui-progress'].style.transform = `scaleX(${clamp(o.progress, 0, 1)})`; });
+      hud.timer = o.timer;
+      hud.action = o.action ?? hitchAction(s);
+      hud.aim = lookahead(hud.route, s.x, s.y, 45) ?? hud.target;
+    }
+    show1(el.arrow, !!hud.aim);
+    if (hud.aim) el.arrow.style.transform = `rotate(${Math.atan2(hud.aim[1] - s.y, hud.aim[0] - s.x) - upAng}rad)`;
+
+    // Section readout: a result beat holds over the live timer; otherwise the timer runs while its section does.
+    const beat = hud.beat && hud.t < hud.beat.until ? hud.beat : null, timer = hud.timer, section = el['ui-section'];
+    show1(section, !!(beat || timer));
+    if (beat) {
+      data(section, 'tone', beat.tone); data(section, 'bar', 'false');
+      sectionLabel(beat.text); sectionValue(beat.value, beat.num);
+    } else if (timer) {
+      const f = timer.limitSec > 0 ? timer.sec / timer.limitSec : null;
+      data(section, 'tone', f > 1 ? 'over' : f > 0.85 ? 'near' : '');
+      data(section, 'bar', String(f != null));
+      sectionLabel(timer.label); sectionValue(stopwatch(timer.sec), timer.sec, true);
+      if (f != null) put(el['ui-section-bar'], 'f', Math.round(f * 200), () => { el['ui-section-bar'].style.transform = `scaleX(${clamp(f, 0, 1)})`; });
+    }
+
+    // Warnings, one at a time and only while they matter: an event, then the trailer swinging out, then battery.
+    const speed = Math.abs(s.v);
+    if (s.coupled && s.rollRisk > 0.55) { hud.swingFor += dt; hud.swingOff = 0; }
+    else { hud.swingOff += dt; if (s.rollRisk < 0.4 || !s.coupled) hud.swingFor = 0; }
+    if (hud.swingFor > 0.15) hud.swing = s.rollRisk > 0.8 ? 2 : Math.max(hud.swing, 1);
+    else if (hud.swingOff > 0.6) hud.swing = 0;
+    const live = w => w && hud.t < w.until ? w : null;
+    const swing = hud.swing ? { text: hud.swing === 2 ? 'Rollover risk · slow down' : 'Trailer swinging out · ease off', tone: hud.swing === 2 ? 'danger' : 'warn' } : null;
+    const warn = live(hud.eventWarn) ?? swing ?? live(hud.battWarn);
+    show1(el['ui-warn'], !!warn);
+    if (warn) { data(el['ui-warn'], 'tone', warn.tone); warnText(warn.text); }
+
+    // Speeding: the posted limit appears beside the speed only while the rig is over it.
+    if ((hud.limitPoll -= dt) <= 0) { hud.limitPoll = 0.25; hud.limit = limitAt(s.x, s.y); }
+    hud.overFor = hud.limit && speed > hud.limit + 3 * MPH ? hud.overFor + dt : 0;
+    const speeding = hud.overFor > 1.5;
+    show1(el['ui-limit'], speeding);
+    data(el['ui-speed'], 'speeding', String(speeding));
+    if (speeding) put(el['ui-limit-value'], 'text', Math.round(hud.limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
+
+    // Couple or uncouple, offered once the rig has stood still for a moment.
+    hud.stoppedFor = speed < 0.2 ? hud.stoppedFor + dt : 0;
+    const act = hud.stoppedFor > 0.6 ? hud.action : null;
+    show1(el['ui-act'], !!act);
+    if (act) put(el['ui-act'], 'text', act, v => { el['ui-act'].textContent = v === 'couple' ? 'Couple' : 'Uncouple'; });
+  }
+
+  // The fifth-wheel action that fits the rig now: a mission that hauls a trailer offers Couple after backing up and
+  // Uncouple while parked with one. An objective can name the action itself with an optional `action` field.
+  function hitchAction(s) {
+    if (byId.get(runId)?.load === 'bobtail') return null;
+    return s.coupled ? 'uncouple' : s.gear < 0 ? 'couple' : null;
+  }
+  function hitch(kind = run?.s.coupled ? 'uncouple' : 'couple') {
+    if (screen === 'drive') pendingAction = { [kind]: true };
+  }
+  el['ui-act'].addEventListener('click', () => hitch(hud.action));
+
+  // ---------- Keyboard entry points and boot ----------
+  addEventListener('keydown', e => {   // up and down move the board's selection; index.html routes Enter, P and U
+    if (screen !== 'board' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    const i = LIST.findIndex(m => m.id === selected) + (e.key === 'ArrowUp' ? -1 : 1);
+    if (LIST[i]) select(LIST[i].id);
+  });
+  function primary() {
+    if (screen === 'board') el.go.click();
+    else if (screen === 'pause') enterDrive(false);
+    else if (screen === 'results') resultsMain?.();
+  }
+
+  el.pause.innerHTML = icon('pause');
+  el.arrow.innerHTML = icon('nav');
+  el['ui-warn-icon'].innerHTML = icon('warning');
+  el.resStars.innerHTML = [0, 1, 2].map(() => `<span class="ui-star">${icon('star')}${icon('star')}</span>`).join('');
+  resetHud();
+  openBoard();
+
+  return {
+    step, frame, primary, pause, hitch,
+    target: () => screen === 'drive' ? hud.target : null,
+    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '' } : null,
+    fatal(message) { brief.text(message); el.go.hidden = true; el.briefNote.hidden = true; },
+    get screen() { return screen; },
+  };
+}
+
+// Highlights arrive as {label, value, unit, good}; seconds read better as a clock.
+const highlightText = h => h.unit === 's' && h.value >= 60 ? clock(h.value) : valueText(h.value, h.unit);
