@@ -126,7 +126,7 @@ const PLACES = {
     { id: 'waltham-truck-court', face: ['wh-waltham-way', 45], depth: 55 },
     // Paved bench, not a building face: the rank the outbound rows stand on. The yard as a whole is
     // terraced, stepping about 16 m up from west to east, so only this bench is flat.
-    { id: 'outbound-bench', rect: [184, 395, 212, 505] },
+    { id: 'outbound-bench', rect: [184, 375, 212, 525] },
     // The customer's dock canopies run along its two long faces. The south-east one has the trailer
     // yard beside it, so that is the live-unload court; the north-west one, hard against the Truckee
     // River, takes the drop trailers.
@@ -150,6 +150,10 @@ const PLACES = {
     // The outbound rows: a bay in the truck yard between the Semi Factory and the Gigafactory, where
     // imagery shows rank after rank of trailers and tractors standing between the yard aisles.
     { id: 'outbound', kind: 'park', row: [[196, 408], [196, 492]], n: 6, headingDeg: 0 },
+    // New Semis parked on the rest of the bench: ranks 4.2 m apart across it, noses east like the mission rows.
+    // Missions never use them. Rigs leave the mission rows turning right (south), so a spare stall keeps 12 m
+    // from every mission slot, 17 m on that side: the mission bot hit parked Semis any nearer.
+    { id: 'spare', kind: 'spare', lot: 'outbound-bench', rowOf: 'outbound', ranks: [-9, 0, 9], pitch: 4.2, inset: 3, clear: 12, clearExit: 17 },
     // Validation pass, read off the Zanegler October 2026 flight over the Semi Factory and matched to the
     // perimeter road, the dock court and the staff car park in imagery. The course itself is newer than
     // the imagery, so the bump strips and barrels are placed where the video puts them relative to those.
@@ -515,7 +519,7 @@ function checkPlacements(buildings, docks, slots) {
       poly: band(d.x, d.y, d.heading, RIG.docked, RIG.docked + DOCK_APRON, RIG.width + 2 * CLEAR) });
   }
   for (const sl of slots) {
-    const back = sl.kind === 'park' ? RIG.trailerBehind : RIG.tractorBack;
+    const back = sl.kind === 'park' ? RIG.trailerBehind : sl.kind === 'spare' ? RIG.tractorBack + 1.5 : RIG.tractorBack;
     items.push({ id: sl.id, poly: band(sl.x, sl.y, sl.heading, -back, RIG.tractorFront, RIG.width + 2 * CLEAR) });
   }
   const faults = [];
@@ -857,6 +861,7 @@ async function build() {
 
   const slots = [];
   for (const spec of PLACES.slots) {
+    if (spec.lot) continue;   // spare stalls, placed below once the mission slots exist
     if (spec.fromArea === 'megacharger') {
       if (!chargingArea) throw new Error('no mapped Megacharger area');
       const ring = chargingArea.nodes.map(id => osm.nodes.get(id)).filter(Boolean).map(n => project(n.lat, n.lon));
@@ -899,6 +904,22 @@ async function build() {
     }
     const [x, y, heading] = place(spec);
     slots.push({ id: spec.id, kind: spec.kind, x: round(x), y: round(y), heading: round(heading, 4) });
+  }
+
+  // Spare stalls: the bench's own rectangle, minus everything a mission rig sweeps through.
+  for (const spec of PLACES.slots.filter(sp => sp.lot)) {
+    const [x0, y0, x1, y1] = PLACES.aprons.find(a => a.id === spec.lot).rect;
+    const park = slots.filter(sl => sl.kind === 'park' && sl.id.startsWith(spec.rowOf + '-'));
+    const keep = (x, y) => park.every(o => {
+      const south = (y - o.y) * Math.cos(o.heading) - (x - o.x) * Math.sin(o.heading) > 0;   // the exit side
+      return Math.hypot(x - o.x, y - o.y) >= (south ? spec.clearExit : spec.clear);
+    });
+    let n = 0;
+    for (const dx of spec.ranks) for (let y = y0 + spec.inset; y <= y1 - spec.inset; y += spec.pitch) {
+      const x = park[0].x + dx;
+      if (x + RIG.tractorFront > x1 - 1 || !keep(x, y)) continue;
+      slots.push({ id: `${spec.id}-${++n}`, kind: spec.kind, x: round(x), y: round(y), heading: park[0].heading });
+    }
   }
 
   checkPlacements(buildings, docks, slots);
