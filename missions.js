@@ -21,7 +21,7 @@
   const BAL = FULL;   // ballast that makes 82,000 lb gross
   const MISSIONS = [
     {
-      id: 'validation', title: 'Validation pass', cargo: { label: 'Bobtail', kg: 0 }, estMin: 12, parSec: 720, pay: 450,
+      id: 'validation', title: 'Validation pass', cargo: { label: 'Bobtail', kg: 0 }, estMin: 13, parSec: 770, pay: 450,
       brief: 'Shake down a new Semi: NVH bumps, a barrel U-turn, a stop box and a 0–60 run.',
       refKWhPerMi: 1.4, start: { at: 'slot:validation-start' },
       steps: [
@@ -35,7 +35,7 @@
       ],
     },
     {
-      id: 'end-of-line', title: 'End of line', cargo: { label: 'Bobtail', kg: 0 }, estMin: 4, parSec: 300, pay: 250,
+      id: 'end-of-line', title: 'End of line', cargo: { label: 'Bobtail', kg: 0 }, estMin: 4, parSec: 250, pay: 250,
       brief: 'Drive a brand-new Semi out of the end-of-line bay and park it in the outbound rows.',
       refKWhPerMi: 1.4, start: { at: 'slot:eol-start' },
       steps: [
@@ -44,7 +44,7 @@
       ],
     },
     {
-      id: 'top-up', title: 'Megacharger top-up', cargo: { label: 'Bobtail', kg: 0 }, estMin: 5, parSec: 300, pay: 300,
+      id: 'top-up', title: 'Megacharger top-up', cargo: { label: 'Bobtail', kg: 0 }, estMin: 6, parSec: 340, pay: 300,
       brief: 'Back from a road test at 25%: charge to 80% at a Megacharger, then park.',
       refKWhPerMi: 1.4, start: { at: 'slot:zero-sixty-end', soc: 0.25 },
       steps: [
@@ -54,7 +54,7 @@
       ],
     },
     {
-      id: 'cells', title: 'Cells next door', cargo: { label: 'Battery cells', kg: 15000 }, estMin: 8, parSec: 540, pay: 600,
+      id: 'cells', title: 'Cells next door', cargo: { label: 'Battery cells', kg: 15000 }, estMin: 9, parSec: 520, pay: 600,
       brief: 'Hook a trailer of cells at the Gigafactory, back it into the Semi factory, unload and drop it.',
       refKWhPerMi: 2.4,
       start: { at: { at: 'dock:gigafactory-3', ahead: 55 }, trailers: [{ id: 'cells', dock: 'gigafactory-3', cargoKg: 15000 }] },
@@ -67,7 +67,7 @@
       ],
     },
     {
-      id: 'grade', title: 'Grade validation', cargo: { label: 'Ballast blocks', kg: BAL }, estMin: 12, parSec: 720, pay: 700,
+      id: 'grade', title: 'Grade validation', cargo: { label: 'Ballast blocks', kg: BAL }, estMin: 10, parSec: 600, pay: 700,
       brief: 'At 82,000 lb, climb USA Parkway at speed, then come back down the other carriageway on regen.',
       refKWhPerMi: 2.2,
       start: { at: { road: 'usa-pkwy-seb', at: 2300, dir: 1, lat: 3 }, coupled: { id: 'ballast', cargoKg: BAL } },
@@ -80,7 +80,7 @@
       ],
     },
     {
-      id: 'drop-hook', title: 'Drop and hook', cargo: { label: 'Powerwall units', kg: 16000 }, estMin: 10, parSec: 780, pay: 1100,
+      id: 'drop-hook', title: 'Drop and hook', cargo: { label: 'Powerwall units', kg: 16000 }, estMin: 15, parSec: 910, pay: 1100,
       brief: 'Haul a loaded trailer to the Milan Drive warehouse, drop it at a door, hook an empty and bring it home.',
       refKWhPerMi: 2.0,
       start: { at: 'slot:outbound-2', coupled: { id: 'tric-load', cargoKg: 16000 },
@@ -93,7 +93,7 @@
       ],
     },
     {
-      id: 'first-truck', title: 'First truck to the customer', cargo: { label: 'Customer Semi', kg: 0 }, estMin: 12, parSec: 840, pay: 900,
+      id: 'first-truck', title: 'First truck to the customer', cargo: { label: 'Customer Semi', kg: 0 }, estMin: 18, parSec: 1090, pay: 900,
       brief: 'Deliver a customer-livery Semi to Clark Ridge Beverage and stop on the handover mark.',
       refKWhPerMi: 1.2, start: { at: 'slot:outbound-6' },
       steps: [
@@ -105,7 +105,7 @@
       ],
     },
     {
-      id: 'live-unload', title: 'Live unload', cargo: { label: 'Battery packs', kg: 18000 }, estMin: 14, parSec: 900, pay: 800,
+      id: 'live-unload', title: 'Live unload', cargo: { label: 'Battery packs', kg: 18000 }, estMin: 13, parSec: 770, pay: 800,
       brief: 'Check in at Waltham Way, back into the assigned door, wait for the unload, sign and leave.',
       refKWhPerMi: 2.6,
       start: { at: 'slot:outbound-4', coupled: { id: 'packs', cargoKg: 18000 } },
@@ -118,7 +118,7 @@
       ],
     },
     {
-      id: 'longest-run', title: 'The long haul', cargo: { label: 'Canned beverages', kg: BAL }, estMin: 18, parSec: 1080, pay: 1400,
+      id: 'longest-run', title: 'The long haul', cargo: { label: 'Canned beverages', kg: BAL }, estMin: 19, parSec: 1160, pay: 1400,
       brief: 'A full 82,000 lb load from Giga Nevada to Clark Ridge Beverage, over the scale, to door 3.',
       refKWhPerMi: 2.0,
       start: { at: 'slot:outbound-5', coupled: { id: 'bev', cargoKg: BAL } },
