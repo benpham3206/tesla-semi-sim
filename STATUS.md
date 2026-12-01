@@ -87,6 +87,14 @@ The HUD and cab nav read one next-manoeuvre and route-remaining value (`ui.js`),
 
 Play every mission by hand on the bar devices and tune fairness: par times, docking tolerances and warnings.
 
+### Player-facing release bar (2026-12-01)
+
+- **First run.** Contextual tips in the HUD, one at a time, worded for touch or keys: pedals, regen, camera, reverse. Each retires once the player shows the skill and is saved (`semi.hints.v1`). A scripted run learned all four in 26 s; after a reload none returned.
+- **Settings sheet** (board footer and pause): speed units (default from locale, mph in the US and UK), steering sensitivity, pedal order and start camera, saved in `semi.settings.v1`.
+- **Strings.** Every string in `ui.js` and `index.html` lives in the `T` table in `ui.js`; markup names them with `data-t`.
+- **Accessibility.** Contrast measured over rendered desert frames (chase and top) for every visible text element: minimum 4.72:1, no failures, after Tesla red moved to #e31b22 for white text and the dim grey rose to #848c97. Reduced motion stops every CSS animation. Battery and par states add a word to the colour.
+- Open: `cab.js`, `missions.js` and `audio.js` still show mph and their own strings. The metric distance counter once showed a stale `005 m` mid-roll in a screenshot.
+
 ## Evidence
 
 | Check | Result |

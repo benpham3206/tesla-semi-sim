@@ -19,7 +19,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(error => console.warn('Offline install unavailable:', error)));
 </script>
 <style>
-  :root { --red: #e82127; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
+  :root { --red: #e31b22; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: var(--ink);
     font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
@@ -32,7 +32,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
     padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); pointer-events: none; }
   .steer { pointer-events: auto; width: min(32vw, 300px); height: 88px; border-radius: 44px; background: var(--panel); position: relative; touch-action: none; }
-  .steer::before { content: "Steer"; position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; color: var(--ui-ink3); font-size: 11px; line-height: 14px; }
+  .steer-label { position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; color: var(--ui-ink2); font-size: 11px; line-height: 14px; pointer-events: none; }
   .steer .track { position: absolute; left: 44px; right: 44px; top: 36px; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
   .knob { position: absolute; top: 6px; left: 50%; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #4a5260, #20252d); border: 2px solid rgba(255,255,255,.25); will-change: transform; }
@@ -46,6 +46,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   #accel i { background: var(--ok); }
   #gear { width: 52px; height: 52px; border-radius: 50%; background: var(--panel); font-size: 16px; font-weight: 700; align-self: center; }
   #gear.r { background: var(--red); }
+  body[data-pedals="right"] #brake { order: 1; }   /* settings: Go left of Brake */
 
   .toast { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); background: rgba(13, 15, 19, .9); padding: 10px 16px; border-radius: 12px;
     font-weight: 600; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 80vw; }
@@ -57,8 +58,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   /* ===== Career UI (ui.js): HUD, board and brief, pause, results. Stageshow rules: one focal object per screen,
      solid surfaces that read over desert glare, one neutral family plus Tesla red for the primary action. ===== */
   :root { --ui-s1: #111418; --ui-s2: #1b1f25; --ui-s3: #262b33; --ui-s4: #353b44; --ui-hud: rgba(13, 15, 19, .9);
-    --ui-ink: #f2f4f7; --ui-ink2: #b6bec8; --ui-ink3: #8b949f; --ui-ink4: #69717c;
-    --ui-red: #e82127; --ui-red2: #c81b20; --ui-green: #3ddc84; --ui-amber: #f5a524; --ui-gold: #f2c94c;
+    --ui-ink: #f2f4f7; --ui-ink2: #b6bec8; --ui-ink3: #8b949f; --ui-ink4: #848c97;
+    --ui-red: #e31b22; --ui-red2: #c81b20; --ui-red-text: #ff6b6b; --ui-green: #3ddc84; --ui-amber: #f5a524; --ui-gold: #f2c94c;
     --arrive: cubic-bezier(0.25, 0.8, 0.25, 1); --travel: cubic-bezier(0.45, 0, 0.1, 1);
     --st: max(12px, env(safe-area-inset-top)); --sr: max(12px, env(safe-area-inset-right));
     --sb: max(12px, env(safe-area-inset-bottom)); --sl: max(12px, env(safe-area-inset-left)); }
@@ -98,14 +99,14 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   #spd { font-size: 28px; font-weight: 600; line-height: 1; }
   .ui-unit { margin-left: 4px; font-size: 12px; color: var(--ui-ink3); }
   .gear { margin-left: auto; padding-left: 12px; font-size: 15px; font-weight: 700; }
-  .gear.r { color: var(--red); }
+  .gear.r { color: var(--ui-red-text); }
   .ui-speed[data-speeding="true"] #spd { color: var(--ui-amber); }
   .ui-gauge-batt { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ui-ink2); }
   .ui-batt-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); overflow: hidden; }
   #batt { position: absolute; inset: 0; background: var(--ui-ink2); transform-origin: left; }
-  .ui-speed[data-battery="warn"] #battPct { color: var(--ui-amber); }
+  .ui-speed[data-battery="warn"] :is(#battPct, .ui-batt-low) { color: var(--ui-amber); }
   .ui-speed[data-battery="warn"] #batt { background: var(--ui-amber); }
-  .ui-speed[data-battery="danger"] #battPct { color: var(--red); }
+  .ui-speed[data-battery="danger"] :is(#battPct, .ui-batt-low) { color: var(--ui-red-text); }
   .ui-speed[data-battery="danger"] #batt { background: var(--red); }
   .ui-limit { width: 50px; padding: 5px 4px 4px; border-radius: 6px; background: #fff; color: #111; text-align: center;
     box-shadow: inset 0 0 0 2px #111, 0 0 0 1.5px #fff; animation: ui-drop .3s var(--arrive) both; }
@@ -136,7 +137,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   #ui-section-value { font-size: 20px; font-weight: 600; line-height: 1.1; transition: color .2s; }
   .ui-section[data-tone="reward"] #ui-section-value, .ui-section[data-tone="reward"] #ui-section-label { color: var(--ui-green); }
   .ui-section[data-tone="near"] #ui-section-value { color: var(--ui-amber); }
-  .ui-section[data-tone="over"] #ui-section-value { color: var(--red); }
+  .ui-section[data-tone="over"] #ui-section-value { color: var(--ui-red-text); }
   .ui-section-track { grid-column: 1 / -1; position: relative; height: 3px; margin-top: 7px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; display: none; }
   .ui-section[data-bar="true"] .ui-section-track { display: block; }
   #ui-section-bar { position: absolute; inset: 0; background: var(--ui-ink); transform-origin: left; }
@@ -145,6 +146,11 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
     color: #1d1405; font-size: 14px; font-weight: 600; transition: background-color .2s, color .2s; animation: ui-drop .3s var(--arrive) both; }
   .ui-warn[data-tone="danger"] { background: var(--ui-red); color: #fff; }
   #ui-warn-icon { flex: none; width: 16px; height: 16px; }
+  .ui-hint { display: flex; align-items: baseline; gap: 8px; max-width: 100%; min-height: 36px; padding: 9px 14px; background: var(--ui-s2);
+    font-size: 14px; animation: ui-drop .3s var(--arrive) both; }
+  .ui-hint-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--ui-gold); }
+  #ui-hint-text { min-width: 0; }
+  .ui-batt-low { font-weight: 600; }
   .hud [data-leaving] { animation: ui-leave .18s ease-in both; }
   .tools { grid-column: 3; justify-self: end; display: flex; gap: 6px; pointer-events: auto; }
   .tools button { display: grid; place-items: center; background: var(--ui-hud); min-width: 44px; height: 44px; padding: 0; border-radius: 12px; }
@@ -188,7 +194,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-mark > svg { width: 13px; height: 13px; }
   .ui-mark .ui-star { width: 12px; height: 12px; color: var(--ui-s4); }
   .ui-star.on { color: var(--ui-gold); }
-  .ui-tag { font-size: 12px; font-weight: 600; color: var(--ui-red); white-space: nowrap; }
+  .ui-tag { font-size: 12px; font-weight: 600; color: var(--ui-red-text); white-space: nowrap; }
   .ui-best { font-size: 13px; color: var(--ui-ink3); text-align: right; font-variant-numeric: tabular-nums; }
   .ui-mission[data-state="locked"] :is(.ui-n, .ui-t) { color: var(--ui-ink4); }
   @media (hover: hover) and (pointer: fine) { .ui-mission:hover { background: rgba(255, 255, 255, .035); } }
@@ -243,7 +249,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-sheet > .ui-primary { width: 100%; margin-top: 20px; }
   .ui-results-card { width: min(680px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px; border-radius: 16px; background: var(--ui-s1); }
   #resStatus { font-size: 13px; font-weight: 600; color: var(--ui-green); }
-  #results[data-done="false"] #resStatus { color: var(--red); }
+  #results[data-done="false"] #resStatus { color: var(--ui-red-text); }
   #resTitle { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.25; }
   .ui-res-stars { display: flex; gap: 8px; margin-top: 12px; }
   .ui-res-stars .ui-star { position: relative; width: 36px; height: 36px; }
@@ -271,10 +277,12 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-play #resBest { animation: ui-drop .4s var(--arrive) 2.4s both; }
   @media (max-width: 600px) { .ui-results-card { grid-template-columns: 1fr; gap: 16px; } }
   @media (max-height: 420px) { .ui-results-card { gap: 12px 24px; padding: 16px 20px; } .ui-highlights li { padding: 7px 0; } #resPay { font-size: 48px; } .ui-primary, .ui-secondary { min-height: 48px; } }
+  /* Reduced motion: nothing on the page animates; ui.js lands rolling values at once and index.html calms the cameras. */
   @media (prefers-reduced-motion: reduce) {
-    .hud *, .ui-screen *, .ui-screen { animation: none !important; transition: none !important; }
+    *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   }
   .ui-foot { margin: 0; padding: 4px 12px 10px; font-size: 12px; color: var(--ui-ink3); }
+  .ui-sheet .ui-link { display: block; margin: 4px auto -12px; }
   .ui-link { min-height: 44px; padding: 0 6px; background: none; color: var(--ui-ink2); font-size: 12px; text-decoration: underline; touch-action: manipulation; }
   .ui-credits { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 16px;
     background: var(--ui-s1); color: inherit; display: none; flex-direction: column; overflow: hidden; }
@@ -287,6 +295,22 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-credits-body table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .ui-credits-body :is(td, th) { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; }
   .ui-credits-body th { font-weight: 600; color: var(--ui-ink3); }
+  /* Settings: one segmented row of radio choices per setting. */
+  .ui-settings { width: min(420px, calc(100vw - 32px)); }
+  .ui-settings .ui-credits-body { padding-top: 4px; }
+  /* A phone in landscape: two columns of settings, so every row fits without scrolling. */
+  @media (max-height: 500px) and (min-width: 640px) {
+    .ui-settings { width: min(640px, calc(100vw - 32px)); }
+    .ui-settings .ui-credits-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  }
+  .ui-set { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+  .ui-set legend { padding: 0 0 6px; font-size: 13px; color: var(--ui-ink3); }
+  .ui-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--ui-s2); }
+  .ui-seg label { position: relative; flex: 1; display: grid; place-items: center; min-height: 44px; padding: 0 8px; border-radius: 9px;
+    color: var(--ui-ink2); font-size: 14px; text-align: center; cursor: pointer; touch-action: manipulation; }
+  .ui-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .ui-seg label:has(input:checked) { background: var(--ui-s4); color: var(--ui-ink); font-weight: 600; }
+  .ui-seg label:has(input:focus-visible) { outline: 2px solid var(--ui-ink); outline-offset: 1px; }
   /* ===== end career UI ===== */
 
   body[data-view="cab"] .ui-speed { display: none; }
@@ -308,10 +332,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <div class="hud" id="hud">
   <div class="ui-speed" id="ui-speed">
     <div class="ui-pill ui-gauge">
-      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit">mph</span><span class="gear" id="gearLabel">D</span></div>
-      <div class="ui-gauge-batt" aria-label="Battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span></div>
+      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span></div>
+      <div class="ui-gauge-batt" data-t-label="battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span><span class="ui-batt-low" id="battLow" data-t="batteryLow" hidden></span></div>
     </div>
-    <div class="ui-limit" id="ui-limit" hidden><small>Speed limit</small><b id="ui-limit-value">35</b></div>
+    <div class="ui-limit" id="ui-limit" hidden><small data-t="speedLimit"></small><b id="ui-limit-value">35</b></div>
   </div>
   <div class="ui-center">
     <div class="ui-pill ui-obj" id="ui-obj" role="status">
@@ -321,92 +345,94 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
       <i class="ui-obj-progress"><b id="ui-progress"></b></i>
     </div>
     <div class="ui-warn" id="ui-warn" role="alert" hidden><span id="ui-warn-icon"></span><span id="ui-warn-text"></span></div>
+    <div class="ui-pill ui-hint" id="ui-hint" role="status" hidden><span class="ui-hint-tag" data-t="tip"></span><span id="ui-hint-text"></span></div>
   </div>
   <div class="tools">
-    <button id="cam" aria-label="Change camera"></button>
-    <button id="snd" aria-label="Cab sound" aria-pressed="true"></button>
-    <button id="pause" aria-label="Pause"></button>
+    <button id="cam" data-t-label="changeCamera"></button>
+    <button id="snd" data-t-label="sound" aria-pressed="true"></button>
+    <button id="pause" data-t-label="pause"></button>
   </div>
 </div>
 <!-- ===== end HUD ===== -->
 
 <div class="controls">
-  <div class="steer" id="steer" aria-label="Steering"><div class="track"></div><div class="knob" id="knob"></div></div>
+  <div class="steer" id="steer" data-t-label="steering"><span class="steer-label" data-t="steerPad"></span><div class="track"></div><div class="knob" id="knob"></div></div>
   <div class="right">
-    <button id="gear" aria-label="Toggle drive or reverse">D</button>
-    <div class="pedal" id="brake" aria-label="Brake"><i></i><span>Brake</span></div>
-    <div class="pedal" id="accel" aria-label="Accelerator"><i></i><span>Go</span></div>
+    <button id="gear" data-t-label="gearToggle">D</button>
+    <div class="pedal" id="brake" data-t-label="brake"><i></i><span data-t="brake"></span></div>
+    <div class="pedal" id="accel" data-t-label="accelerator"><i></i><span data-t="go"></span></div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <!-- ===== Career UI markup, driven by ui.js: board and brief, pause, results ===== -->
-<section class="ui-screen ui-board" id="board" aria-label="Career">
+<section class="ui-screen ui-board" id="board" data-t-label="career">
   <div class="ui-career">
     <div class="ui-career-head">
-      <div><h1 class="ui-career-title">Career</h1><div id="careerSub"></div></div>
+      <div><h1 class="ui-career-title" data-t="career"></h1><div id="careerSub"></div></div>
       <b id="careerPay"></b>
     </div>
-    <div class="ui-list" id="missionList" role="listbox" aria-label="Missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
-    <p class="ui-tip keys">WASD or arrows to drive, R gear, C camera, P pause, M sound</p>
-    <p class="ui-tip home">Add to Home Screen to play fullscreen</p>
-    <p class="ui-foot"><span>Fan-made. Not affiliated with or endorsed by Tesla, Inc.</span> <button class="ui-link" id="creditsOpen" type="button">Credits</button></p>
+    <div class="ui-list" id="missionList" role="listbox" data-t-label="missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
+    <p class="ui-tip keys" data-t="tipKeys"></p>
+    <p class="ui-tip home" data-t="tipHome"></p>
+    <p class="ui-foot"><span data-t="disclaimer"></span> <button class="ui-link" id="settingsOpen" type="button" data-t="settings"></button><button class="ui-link" id="creditsOpen" type="button" data-t="credits"></button></p>
   </div>
   <div class="ui-brief" id="brief">
     <div class="ui-eyebrow"><span id="briefEyebrow"></span></div>
     <h2 class="ui-b-title"><span id="briefTitle"></span></h2>
     <div class="ui-b-text"><span id="briefText"></span></div>
     <dl class="ui-facts">
-      <div class="ui-fact-cargo"><dt>Cargo</dt><dd><span id="factCargo"></span></dd><dd class="ui-weight"><span id="factWeight"></span></dd></div>
-      <div id="factDistWrap" hidden><dt>Distance</dt><dd id="factDist"></dd></div>
-      <div><dt>Par</dt><dd id="factPar"></dd></div>
-      <div><dt>Pay</dt><dd id="factPay"></dd></div>
+      <div class="ui-fact-cargo"><dt data-t="cargo"></dt><dd><span id="factCargo"></span></dd><dd class="ui-weight"><span id="factWeight"></span></dd></div>
+      <div id="factDistWrap" hidden><dt data-t="distance"></dt><dd id="factDist"></dd></div>
+      <div><dt data-t="par"></dt><dd id="factPar"></dd></div>
+      <div><dt data-t="pay"></dt><dd id="factPay"></dd></div>
     </dl>
     <p id="briefNote" hidden></p>
     <div class="ui-brief-actions">
-      <button class="ui-secondary" id="discard" type="button" hidden>Start over</button>
+      <button class="ui-secondary" id="discard" type="button" data-t="startOver" hidden></button>
       <button class="ui-primary" id="go" type="button"><span id="goLabel">Drive</span></button>
     </div>
   </div>
 </section>
 
-<section class="ui-screen ui-center-screen" id="pauseSheet" aria-label="Paused">
+<section class="ui-screen ui-center-screen" id="pauseSheet" data-t-label="paused">
   <div class="ui-sheet">
-    <div class="ui-eyebrow">Paused · <span id="pauseTime"></span></div>
+    <div class="ui-eyebrow"><span data-t="paused"></span> · <span id="pauseTime"></span></div>
     <h2 class="ui-sheet-title" id="pauseTitle"></h2>
-    <button class="ui-primary" id="resume" type="button">Resume</button>
-    <div class="ui-pause-actions"><button class="ui-secondary" id="restart" type="button">Restart</button><button class="ui-secondary" id="toCareer" type="button">Career</button></div>
+    <button class="ui-primary" id="resume" type="button" data-t="resume"></button>
+    <div class="ui-pause-actions"><button class="ui-secondary" id="restart" type="button" data-t="restart"></button><button class="ui-secondary" id="toCareer" type="button" data-t="career"></button></div>
+    <button class="ui-link" id="pauseSettings" type="button" data-t="settings"></button>
   </div>
 </section>
 
-<section class="ui-screen ui-center-screen" id="results" aria-label="Results">
+<section class="ui-screen ui-center-screen" id="results" data-t-label="results">
   <div class="ui-results-card">
     <div>
       <div id="resStatus"></div>
       <h2 id="resTitle"></h2>
       <div class="ui-res-stars" id="resStars" role="img"></div>
       <div id="resPay"></div>
-      <div class="ui-res-score"><span>Score</span><b id="resScore"></b><span id="resBest" hidden>New best</span></div>
+      <div class="ui-res-score"><span data-t="score"></span><b id="resScore"></b><span id="resBest" data-t="newBest" hidden></span></div>
       <p id="resReason"></p>
     </div>
     <div class="ui-res-side">
       <ul class="ui-highlights" id="resHighlights"></ul>
     </div>
-    <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button">Retry</button><button class="ui-primary" id="resMain" type="button">Next mission</button></div>
+    <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button"></button><button class="ui-primary" id="resMain" type="button"></button></div>
   </div>
 </section>
 <dialog class="ui-credits" id="credits" aria-labelledby="creditsTitle">
-  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="creditsTitle">Credits</h2><button class="ui-secondary" id="creditsClose" type="button">Close</button></div>
+  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="creditsTitle" data-t="credits"></h2><button class="ui-secondary" id="creditsClose" type="button" data-t="close"></button></div>
   <div class="ui-credits-body">
-    <p>Fan-made. Not affiliated with or endorsed by Tesla, Inc.</p>
-    <h3>Map and elevation</h3>
-    <p>Roads, buildings and places © OpenStreetMap contributors, Open Database Licence (ODbL 1.0). Elevation: USGS data (public domain) via Mapzen Terrarium tiles.</p>
-    <h3>Software</h3>
-    <p>Three.js © 2010-2025 three.js authors, MIT licence.</p>
-    <h3>Sound</h3>
-    <p>Recordings from Freesound, trimmed, mixed to mono and normalised. Motor sounds are synthesized.</p>
-    <table><thead><tr><th>File</th><th>Author</th><th>Licence</th></tr></thead><tbody>
+    <p data-t="disclaimer"></p>
+    <h3 data-t="creditsMapHead"></h3>
+    <p data-t="creditsMap"></p>
+    <h3 data-t="creditsSoftwareHead"></h3>
+    <p data-t="creditsSoftware"></p>
+    <h3 data-t="creditsSoundHead"></h3>
+    <p data-t="creditsSound"></p>
+    <table><thead><tr><th data-t="creditsFile"></th><th data-t="creditsAuthor"></th><th data-t="creditsLicence"></th></tr></thead><tbody>
         <tr><td>int_road_50kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
         <tr><td>int_road_90kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
         <tr><td>int_road_coarse.m4a</td><td>laughatlantic</td><td>CC0</td></tr>
@@ -424,14 +450,18 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
         <tr><td>mech_dock_thud.m4a</td><td>DDT197</td><td>CC0</td></tr>
         <tr><td>mech_bump_thump_int.m4a</td><td>kyles</td><td>CC0</td></tr>
     </tbody></table>
-    <p>klankbeeld's recordings are CC BY 4.0 and were changed as above.</p>
-    <h3>Inspiration</h3>
-    <p>Zanegler's validation pass video; MotorTrend, TFLEV, Tesla Owners Silicon Valley and Kyle Conner for the cab, the yard and the desert. Reference only: none of their footage or sound ships.</p>
+    <p data-t="creditsChanged"></p>
+    <h3 data-t="creditsInspirationHead"></h3>
+    <p data-t="creditsInspiration"></p>
   </div>
+</dialog>
+<dialog class="ui-credits ui-settings" id="settings" aria-labelledby="settingsTitle">
+  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="settingsTitle" data-t="settings"></h2><button class="ui-secondary" id="settingsClose" type="button" data-t="close"></button></div>
+  <div class="ui-credits-body" id="settingsBody"></div>
 </dialog>
 <!-- ===== end career UI markup ===== -->
 
-<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title">Rotate your phone</h2><p class="ui-sheet-text">Semi Sim plays in landscape.</p></div></div>
+<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title" data-t="rotateTitle"></h2><p class="ui-sheet-text" data-t="rotateText"></p></div></div>
 
 <script src="map.js"></script>
 <script src="sim.js"></script>
@@ -439,7 +469,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
 import * as T from 'three';
-import { createUI } from './ui.js';
+import { createUI, T as words, settings } from './ui.js';
 import { buildWorld } from './world.js';
 import { buildCab } from './cab.js';
 import { createAudio } from './audio.js';
@@ -498,6 +528,7 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
+  if (e.target.closest?.('dialog')) return;   // a sheet such as Settings keeps its own keys
   if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   if (e.repeat) return;
@@ -521,6 +552,8 @@ const padSteer = x => { const a = clamp((Math.abs(x) - 0.08) / 0.92, 0, 1); retu
 // for the stability-control limit; it self-centres in 0.2 s, and a smoothstep removes the edge where a push starts.
 // The brake key bites at 55% and squeezes to full over 0.5 s, so a tap slows and a hold stops hard.
 // tapped: a key pressed and released between two frames still counts for one frame, so no press is ever lost.
+// Steering sensitivity (Settings) bends the curve but keeps full lock at full input: gentle is finer near centre.
+const STEER_CURVE = { low: 1.4, normal: 1, high: 0.7 };
 let keySteer = 0, keyBrake = 0;
 const tapped = new Set();
 function readInput(dt) {
@@ -530,7 +563,8 @@ function readInput(dt) {
   const rate = target && Math.sign(target) === Math.sign(keySteer || target) ? 1 / (0.35 + 0.75 * pace) : 5;
   keySteer += clamp(target - keySteer, -rate * dt, rate * dt);
   const ks = Math.min(1, Math.abs(keySteer));
-  input.steer = touch.steer ?? Math.sign(keySteer) * ks * ks * (3 - 2 * ks);
+  const steer = touch.steer ?? Math.sign(keySteer) * ks * ks * (3 - 2 * ks);
+  input.steer = Math.sign(steer) * Math.abs(steer) ** STEER_CURVE[settings.steer];
   const braking = held('arrowdown') || held('s') || held(' ');
   keyBrake = braking ? Math.min(1, Math.max(0.55, keyBrake + dt / 0.5 * 0.45)) : 0;
   input.throttle = Math.max(touch.throttle, held('arrowup') || held('w') ? 1 : 0);
@@ -548,12 +582,12 @@ function showGear() {
 }
 function toggleGear() {
   if (!s) return;
-  if (Math.abs(s.v) > 0.3) return toast('Stop before changing gear');
+  if (Math.abs(s.v) > 0.3) return toast(words.stopToShift);
   s.gear = -s.gear;
   showGear();
   audio.cue('shift');
 }
-function cycleCam() { camMode = (camMode + 1) % CAMS.length; toast(s.gear < 0 ? 'Reverse uses the top camera' : CAMS[camMode] + ' camera', 900); }
+function cycleCam() { camMode = (camMode + 1) % CAMS.length; ui.learn('camera'); toast(s.gear < 0 ? words.reverseCamera : words.cameraToast(CAMS[camMode]), 900); }
 
 let toastTimer = 0;
 function toast(msg, ms = 2200) {
@@ -571,7 +605,7 @@ const ui = createUI({
   Missions, Sim, map: GameMap,
   drive(run, fresh) {
     s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
-    if (fresh) camMode = 1;
+    if (fresh) camMode = CAMS.indexOf(settings.camera);
     running = true; document.body.classList.add('playing'); audio.unlock();
     if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
   },
@@ -590,6 +624,8 @@ const ui = createUI({
 });
 $('creditsOpen').addEventListener('click', () => $('credits').showModal());
 $('creditsClose').addEventListener('click', () => $('credits').close());
+for (const id of ['settingsOpen', 'pauseSettings']) $(id).addEventListener('click', () => $('settings').showModal());
+$('settingsClose').addEventListener('click', () => $('settings').close());
 // ---------- end career UI wiring ----------
 
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
@@ -604,7 +640,7 @@ const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
 let renderer;
 // MSAA stays on: nothing post-processes the frame, and tile GPUs resolve it cheaply.
 try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) {
-  ui.fatal('This browser cannot start WebGL, which the 3D view needs.'); throw e;
+  ui.fatal(words.noWebGL); throw e;
 }
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
@@ -720,7 +756,7 @@ function render(v, dt) {
 
   const view = !running ? 'Orbit' : s.gear < 0 ? 'Top' : CAMS[camMode], cut = view !== lastView;
   if (cut) {
-    document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', `Camera: ${view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]}`);
+    document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', words.cameraIs(view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]));
     const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
   }
   const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);

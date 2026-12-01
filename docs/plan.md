@@ -45,9 +45,9 @@ The map worker sets destinations from measured route times.
 
 The quality bar is an official Tesla release. The game must still never present itself as one. It carries the credit "Fan-made. Not affiliated with or endorsed by Tesla, Inc." and uses no Tesla logos; names appear as plain text only.
 
-- [ ] **Accessibility.** WCAG AA contrast over the scene. `prefers-reduced-motion` respected everywhere. Status colours safe for colour-blind players and paired with a shape or word. Every sound cue has a visual equivalent. Steering sensitivity, pedal layout and camera are adjustable.
-- [ ] **Units and language.** mph or km/h (mph by default in the US). All strings live in one table.
-- [ ] **First run.** A guided first mission teaches the pedals, regen, reversing and the camera in under 60 seconds. Hints retire once the player shows the skill.
+- [x] **Accessibility.** WCAG AA contrast over the scene. `prefers-reduced-motion` respected everywhere. Status colours safe for colour-blind players and paired with a shape or word. Every sound cue has a visual equivalent. Steering sensitivity, pedal layout and camera are adjustable.
+- [ ] **Units and language.** mph or km/h (mph by default in the US). All strings live in one table. Done for the HUD, board, settings and `ui.js`/`index.html` strings; open: the cab screens (`cab.js`), mission text (`missions.js`) and audio toasts (`audio.js`) still carry their own English and mph.
+- [x] **First run.** A guided first mission teaches the pedals, regen, reversing and the camera in under 60 seconds. Hints retire once the player shows the skill.
 - [ ] **Robust state.** Saves are versioned with migrations. A corrupt save is detected and recovered without crashing. A lost WebGL context restores. Audio recovers after interruptions such as calls, Siri or another app.
 - [ ] **Performance.**
   - 120 Hz ProMotion paced correctly.

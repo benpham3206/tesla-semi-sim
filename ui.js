@@ -7,8 +7,8 @@
 //   cue(beat)          sound and haptics for a beat (coupled, impact, objective, section, reward, warning, star,
 //                      complete, fail)
 
-const CAREER_KEY = 'semi.career.v1', RUN_KEY = 'semi.run.v1';
-const MI = 1609.344, FT = 0.3048, LB = 0.45359237, MPH = 0.44704;
+const CAREER_KEY = 'semi.career.v1', RUN_KEY = 'semi.run.v1', SETTINGS_KEY = 'semi.settings.v1', HINTS_KEY = 'semi.hints.v1';
+const MI = 1609.344, FT = 0.3048, LB = 0.45359237, MPH = 0.44704, KMH = 1 / 3.6;
 const SAVE_EVERY = 5;           // seconds of driving between snapshots
 const RESULTS_AFTER = 700;      // ms between the run ending and the results card, so the orbit cut lands first
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,22 +38,101 @@ const ICONS = {
 };
 const icon = (name, cls = '') => `<svg class="ui-icon${cls}" viewBox="0 0 256 256" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 
+// ---------- Words: every player-facing string, in one table ----------
+// index.html names its strings with data-t (text) and data-t-label (aria-label); ui.js fills them at boot. Mission
+// titles, briefs and objectives come from missions.js, and the cab screens draw their own labels in cab.js.
+export const T = {
+  disclaimer: 'Fan-made. Not affiliated with or endorsed by Tesla, Inc.',
+  // Board and brief
+  career: 'Career', missions: 'Missions', credits: 'Credits', settings: 'Settings', close: 'Close',
+  careerSub: (deliveries, stars, of) => `${count(deliveries, 'delivery', 'deliveries')} · ${stars} of ${of} stars`,
+  tipKeys: 'WASD or arrows to drive, R gear, C camera, P pause, M sound', tipHome: 'Add to Home Screen to play fullscreen',
+  inProgress: 'In progress', fresh: 'New', inProgressAt: time => `In progress · ${time}`, missionN: n => `Mission ${n}`,
+  cargo: 'Cargo', distance: 'Distance', par: 'Par', pay: 'Pay', noCargo: 'None', bobtail: 'Bobtail',
+  unlockAfter: title => `Deliver ${title} to unlock`, endsRun: title => `Starting ends your run of ${title}`,
+  drive: 'Drive', resume: 'Resume', startOver: 'Start over', starsOf: n => `${n} of 3 stars`,
+  // Pause and results
+  paused: 'Paused', results: 'Results', restart: 'Restart', delivered: 'Delivered', failed: 'Mission failed',
+  failedDefault: 'The run ended before the delivery.', retry: 'Retry', nextMission: 'Next mission', score: 'Score', newBest: 'New best',
+  // Drive HUD
+  speedLimit: 'Speed limit', battery: 'Battery', batteryLow: 'Low', batteryWarn: pct => `Battery ${pct}% · find a charger`,
+  coupled: 'Coupled', dropped: 'Trailer dropped', jackknife: 'Jackknife · straighten the steering', collision: 'Collision',
+  elapsed: 'Elapsed', parLabel: (label, par) => `${label} · par ${par}`, nearPar: 'near par', overPar: 'over par',
+  rollover: 'Rollover risk · slow down', swing: 'Trailer swinging out · ease off', couple: 'Couple', uncouple: 'Uncouple',
+  changeCamera: 'Change camera', cameraIs: view => `Camera: ${T.views[view]}`, sound: 'Cab sound', pause: 'Pause',
+  views: { Chase: 'Chase', Cab: 'Cab', Top: 'Top' }, cameraToast: view => `${T.views[view]} camera`,
+  reverseCamera: 'Reverse uses the top camera', stopToShift: 'Stop before changing gear',
+  // Touch controls
+  steerPad: 'Steer', steering: 'Steering', brake: 'Brake', go: 'Go', accelerator: 'Accelerator', gearToggle: 'Toggle drive or reverse',
+  // First-run tips, worded for the input the player is using
+  tip: 'Tip',
+  hints: {
+    go: touch => touch ? 'Hold Go to drive' : 'Hold W or Up to drive',
+    brake: touch => touch ? 'Press Brake to slow down' : 'Hold S or Space to brake',
+    regen: touch => touch ? 'Lift off Go: regen slows the truck and charges the battery' : 'Let go of W: regen slows the truck and charges the battery',
+    camera: touch => touch ? 'Tap the camera button to change view' : 'Press C to change view',
+    reverse: touch => touch ? 'Stopped: tap D to shift to R and back up' : 'Stopped: press R to shift to reverse',
+  },
+  // Settings sheet: a legend per setting, then a label per choice
+  set: {
+    units: 'Speed', units_mph: 'mph', units_kmh: 'km/h',
+    steer: 'Steering', steer_low: 'Gentle', steer_normal: 'Normal', steer_high: 'Quick',
+    pedals: 'Pedals', pedals_left: 'Brake, Go', pedals_right: 'Go, Brake',
+    camera: 'Start camera', camera_Chase: 'Chase', camera_Cab: 'Cab', camera_Top: 'Top',
+  },
+  units: { mph: 'mph', kmh: 'km/h', ft: 'ft', mi: 'mi', m: 'm', km: 'km', lb: 'lb', kg: 'kg' },
+  // Other screens
+  rotateTitle: 'Rotate your phone', rotateText: 'Semi Sim plays in landscape.', noWebGL: 'This browser cannot start WebGL, which the 3D view needs.',
+  creditsMapHead: 'Map and elevation',
+  creditsMap: 'Roads, buildings and places © OpenStreetMap contributors, Open Database Licence (ODbL 1.0). Elevation: USGS data (public domain) via Mapzen Terrarium tiles.',
+  creditsSoftwareHead: 'Software', creditsSoftware: 'Three.js © 2010-2025 three.js authors, MIT licence.',
+  creditsSoundHead: 'Sound', creditsSound: 'Recordings from Freesound, trimmed, mixed to mono and normalised. Motor sounds are synthesized.',
+  creditsFile: 'File', creditsAuthor: 'Author', creditsLicence: 'Licence', creditsChanged: "klankbeeld's recordings are CC BY 4.0 and were changed as above.",
+  creditsInspirationHead: 'Inspiration',
+  creditsInspiration: "Zanegler's validation pass video; MotorTrend, TFLEV, Tesla Owners Silicon Valley and Kyle Conner for the cab, the yard and the desert. Reference only: none of their footage or sound ships.",
+};
+
+// ---------- Settings: parsed at the storage boundary, saved on every change ----------
+const CHOICES = { units: ['mph', 'kmh'], steer: ['low', 'normal', 'high'], pedals: ['left', 'right'], camera: ['Chase', 'Cab', 'Top'] };
+// mph where road signs read mph (the US, the UK, Liberia, Myanmar), km/h everywhere else.
+const localUnits = () => /^en$|-(US|GB|LR|MM)\b/i.test(navigator.language || 'en-US') ? 'mph' : 'kmh';
+export const settings = (() => {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch {}
+  const out = { units: localUnits(), steer: 'normal', pedals: 'left', camera: 'Cab' };
+  for (const [k, values] of Object.entries(CHOICES)) if (values.includes(raw?.[k])) out[k] = raw[k];
+  return out;
+})();
+const metric = () => settings.units === 'kmh';
+
 // ---------- Formats ----------
 const clock = sec => { const t = Math.max(0, Math.round(sec)); return `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`; };
 const stopwatch = sec => sec < 60 ? `${sec.toFixed(1)} s` : `${sec / 60 | 0}:${(sec % 60).toFixed(1).padStart(4, '0')}`;
 const money = n => `$${Math.round(n).toLocaleString('en-US')}`;
-const pounds = kg => `${(Math.round(kg / LB / 100) * 100).toLocaleString('en-US')} lb`;
+const weight = kg => metric() ? `${(Math.round(kg / 100) * 100).toLocaleString('en-US')} ${T.units.kg}`
+  : `${(Math.round(kg / LB / 100) * 100).toLocaleString('en-US')} ${T.units.lb}`;
+const speedIn = mps => mps / (metric() ? KMH : MPH);
 const count = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-// A live distance in steps coarse enough to roll: 10 ft close in, 50 ft to a tenth of a mile, then tenths of a mile.
-function miles(m) {
+// A live distance in steps coarse enough to roll: 10 ft close in, 50 ft to a tenth of a mile, then tenths of a mile;
+// metric: 5 m close in, 25 m to a kilometre, then tenths of a kilometre.
+function distance(m) {
+  const u = T.units;
+  if (metric()) {
+    if (m < 1000) { const step = m < 100 ? 5 : 25; return `${Math.max(5, Math.round(m / step) * step).toLocaleString('en-US')} ${u.m}`; }
+    return m < 10000 ? `${(m / 1000).toFixed(1)} ${u.km}` : `${Math.round(m / 1000)} ${u.km}`;
+  }
   if (m < 0.1 * MI) {
     const ft = m / FT, step = ft < 200 ? 10 : 50;
-    return `${Math.max(10, Math.round(ft / step) * step).toLocaleString('en-US')} ft`;
+    return `${Math.max(10, Math.round(ft / step) * step).toLocaleString('en-US')} ${u.ft}`;
   }
-  return m < 10 * MI ? `${(m / MI).toFixed(1)} mi` : `${Math.round(m / MI)} mi`;
+  return m < 10 * MI ? `${(m / MI).toFixed(1)} ${u.mi}` : `${Math.round(m / MI)} ${u.mi}`;
 }
+// Values missions.js reports in US units, shown in the player's units.
+const TO_METRIC = { mph: [1.609344, 'kmh'], mi: [1.609344, 'km'], ft: [FT, 'm'], lb: [LB, 'kg'] };
 function valueText(value, unit) {
   if (value == null || value === '') return '';
+  const c = metric() && typeof value === 'number' && TO_METRIC[unit];
+  if (c) { value *= c[0]; unit = T.units[c[1]]; }
   const n = typeof value === 'number' ? value : NaN;
   const text = Number.isNaN(n) ? String(value)
     : Number.isInteger(n) ? n.toLocaleString('en-US') : Math.abs(n) < 10 ? String(+n.toFixed(2)) : Math.abs(n) < 100 ? n.toFixed(1) : Math.round(n).toLocaleString('en-US');
@@ -248,7 +327,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     'toCareer', 'results', 'resStatus', 'resTitle', 'resReason', 'resStars', 'resScore', 'resBest', 'resPay',
     'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-limit', 'ui-limit-value', 'ui-obj', 'ui-dist', 'ui-detail',
     'ui-progress', 'ui-act', 'ui-section', 'ui-section-label', 'ui-section-value', 'ui-section-bar', 'ui-warn',
-    'ui-warn-icon', 'ui-warn-text'].map(id => [id, $(id)]));
+    'ui-warn-icon', 'ui-warn-text', 'ui-hint', 'ui-hint-text', 'battLow', 'spdUnit', 'settingsBody'].map(id => [id, $(id)]));
 
   let screen = 'board', selected = null, run = null, runId = null, previewed = null, saved = restoreSaved();
   let pendingAction = null, fresh = new Set();
@@ -285,7 +364,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   function drawBoard() {
     const stars = Object.values(career.missions).reduce((n, r) => n + r.stars, 0);
     careerPay(money(career.totalPay), career.totalPay);
-    el.careerSub.textContent = `${count(career.deliveries, 'delivery', 'deliveries')} · ${stars} of ${LIST.length * 3} stars`;
+    el.careerSub.textContent = T.careerSub(career.deliveries, stars, LIST.length * 3);
     rows.clear();
     el.missionList.replaceChildren(highlight, ...LIST.map((m, i) => {
       const rec = career.missions[m.id], open = unlocked(m), b = document.createElement('button');
@@ -294,8 +373,8 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       b.setAttribute('role', 'option');
       const mark = span('ui-mark', '');
       if (!open) mark.innerHTML = icon('lock');
-      else if (saved?.id === m.id || fresh.has(m.id)) { mark.className = 'ui-tag'; mark.textContent = saved?.id === m.id ? 'In progress' : 'New'; }
-      else mark.innerHTML = [0, 1, 2].map(k => `<span class="ui-star${k < (rec?.stars ?? 0) ? ' on' : ''}">${icon('star')}</span>`).join('');
+      else if (saved?.id === m.id || fresh.has(m.id)) { mark.className = 'ui-tag'; mark.textContent = saved?.id === m.id ? T.inProgress : T.fresh; }
+      else { mark.innerHTML = [0, 1, 2].map(k => `<span class="ui-star${k < (rec?.stars ?? 0) ? ' on' : ''}">${icon('star')}</span>`).join(''); mark.setAttribute('aria-label', T.starsOf(rec?.stars ?? 0)); }
       b.append(span('ui-n', String(m.n)), span('ui-t', m.title), span('ui-best', rec ? clock(rec.bestTimeSec) : ''), mark);
       b.onclick = () => select(m.id);
       rows.set(m.id, b);
@@ -326,21 +405,21 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   function drawBrief(m, instant) {
     const open = unlocked(m), resume = saved?.id === m.id, before = m.unlockAfter && byId.get(m.unlockAfter);
-    brief.eyebrow(resume ? `In progress · ${clock(saved.run.s.time)}` : `Mission ${m.n}`);
+    brief.eyebrow(resume ? T.inProgressAt(clock(saved.run.s.time)) : T.missionN(m.n));
     brief.title(m.title);
     brief.text(m.brief);
-    brief.cargo(m.cargo.kg > 0 ? m.cargo.label : 'None');
-    brief.weight(m.cargo.kg > 0 ? pounds(m.cargo.kg) : 'Bobtail');
+    brief.cargo(m.cargo.kg > 0 ? m.cargo.label : T.noCargo);
+    brief.weight(m.cargo.kg > 0 ? weight(m.cargo.kg) : T.bobtail);
     // Missions.LIST carries no distance; the fact shows only for a mission that adds distanceM.
     el.factDistWrap.hidden = !(m.distanceM > 0);
-    if (m.distanceM > 0) brief.dist(miles(m.distanceM), m.distanceM, instant);
+    if (m.distanceM > 0) brief.dist(distance(m.distanceM), m.distanceM, instant);
     brief.par(clock(m.parSec), m.parSec, instant);
     brief.pay(money(m.pay), m.pay, instant);
-    const note = !open ? `Deliver ${before.title} to unlock` : saved && !resume ? `Starting ends your run of ${byId.get(saved.id).title}` : '';
+    const note = !open ? T.unlockAfter(before.title) : saved && !resume ? T.endsRun(byId.get(saved.id).title) : '';
     el.briefNote.textContent = note; el.briefNote.hidden = !note;
     el.brief.dataset.locked = String(!open);
     el.go.hidden = !open;
-    brief.go(resume ? 'Resume' : 'Drive');
+    brief.go(resume ? T.resume : T.drive);
     el.discard.hidden = !resume;
     el.go.parentElement.hidden = el.go.hidden && el.discard.hidden;
   }
@@ -428,13 +507,13 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   }
 
   function showResults(r, m, newBest, failText) {
-    el.resStatus.textContent = r.done ? 'Delivered' : 'Mission failed';
+    el.resStatus.textContent = r.done ? T.delivered : T.failed;
     el.results.dataset.done = String(r.done);
     el.resTitle.textContent = m.title;
-    el.resReason.textContent = failText || 'The run ended before the delivery.';
+    el.resReason.textContent = failText || T.failedDefault;
     const stars = [...el.resStars.children];
     stars.forEach((s, i) => { s.classList.toggle('on', i < r.stars); s.removeAttribute('data-land'); });
-    el.resStars.setAttribute('aria-label', `${r.stars} of 3 stars`);
+    el.resStars.setAttribute('aria-label', T.starsOf(r.stars));
     el.resBest.hidden = !newBest;
     const seen = new Set();   // a stat with no value, or one the card already shows, is a blank or a repeat
     const highlights = (r.highlights ?? []).filter(h => h.value != null && h.value !== '' && !seen.has(`${h.unit}:${h.value}`) && seen.add(`${h.unit}:${h.value}`));
@@ -447,8 +526,8 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     }));
     resultsMain = r.done ? () => openBoard() : () => begin(r.id);
     resultsAlt = r.done ? () => begin(r.id) : () => openBoard(r.id);
-    el.resMain.textContent = !r.done ? 'Retry' : fresh.size ? 'Next mission' : 'Career';
-    el.resAlt.textContent = r.done ? 'Retry' : 'Career';
+    el.resMain.textContent = !r.done ? T.retry : fresh.size ? T.nextMission : T.career;
+    el.resAlt.textContent = r.done ? T.retry : T.career;
     const still = reduced.matches;
     resScore('0', 0, true); resPay('+$0', 0, true);
     setScreen('results');
@@ -469,7 +548,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   const hud = {};
   const objText = roller(el.obj), objDist = counter(el['ui-dist']), battPct = counter(el.battPct);
   const sectionLabel = roller(el['ui-section-label']), sectionValue = counter(el['ui-section-value'], { duration: 500, stagger: 40 });
-  const warnText = roller(el['ui-warn-text']);
+  const warnText = roller(el['ui-warn-text']), hintText = roller(el['ui-hint-text']);
   // HUD pieces arrive from just above (CSS) and leave the same way before they are hidden.
   const leaving = new Map();
   const show1 = (node, on) => put(node, 'hidden', !on, hide => {
@@ -487,7 +566,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0, overFor: 0,
       limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
     });
-    for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act']) show1(el[id], false);
+    for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act', 'ui-hint']) show1(el[id], false);
     data(el['ui-obj'], 'detail', 'false');
     data(el.hud, 'progress', 'false');
   }
@@ -498,6 +577,42 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     pendingAction = null;
     const events = Missions.update(run, command, dt);
     if (events?.length) pending.push(...events);
+    watch(input, dt);
+  }
+
+  // ---------- First run: one tip at a time, from what the player is doing ----------
+  // Each tip retires for good, saved on the device, once the player shows the skill, whether or not it was showing.
+  const learned = new Set();
+  try { for (const k of JSON.parse(localStorage.getItem(HINTS_KEY)) ?? []) if (typeof k === 'string') learned.add(k); } catch {}
+  const coach = { go: false, brake: false, coast: 0, still: 0 };
+  let touchy = matchMedia('(pointer: coarse)').matches;
+  addEventListener('pointerdown', e => { touchy = e.pointerType !== 'mouse'; }, true);
+  addEventListener('keydown', () => { touchy = false; }, true);
+  function learn(skill) {
+    if (learned.has(skill)) return;
+    learned.add(skill);
+    store(HINTS_KEY, JSON.stringify([...learned]));
+  }
+  function watch(input, dt) {
+    const s = run.s, v = Math.abs(s.v);
+    if (input.throttle > 0.3 && v > 1) coach.go = true;
+    if (input.brake > 0.3 && v > 1) coach.brake = true;
+    if (coach.go && coach.brake) learn('pedals');
+    coach.coast = v > 3 && !input.throttle && !input.brake ? coach.coast + dt : 0;
+    if (coach.coast > 1.2) learn('regen');
+    coach.still = v < 0.3 ? coach.still + dt : 0;
+    if (s.gear < 0 && v > 0.5) learn('reverse');
+  }
+  // The first tip not yet learned whose moment has come: pedals, then regen while rolling, the camera, then reverse
+  // once stopped. Nothing for the first second, while the objective arrives.
+  function hint() {
+    if (hud.t < 1) return null;
+    const H = T.hints, v = Math.abs(run.s.v);
+    if (!learned.has('pedals')) return coach.go ? H.brake(touchy) : H.go(touchy);
+    if (!learned.has('regen') && v > 3) return H.regen(touchy);
+    if (!learned.has('camera')) return H.camera(touchy);
+    if (!learned.has('reverse') && coach.still > 0.5) return H.reverse(touchy);
+    return null;
   }
 
   function handle(e) {
@@ -509,10 +624,10 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     else if (e.type === 'fail') finish(e.text);
     else if (e.type === 'complete') finish(null);
     else if (e.type === 'sim') {
-      if (e.id === 'coupled') { hud.beat = { text: e.text || 'Coupled', value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('coupled'); }
-      else if (e.id === 'uncoupled') { hud.beat = { text: e.text || 'Trailer dropped', value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('uncoupled'); }
+      if (e.id === 'coupled') { hud.beat = { text: e.text || T.coupled, value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('coupled'); }
+      else if (e.id === 'uncoupled') { hud.beat = { text: e.text || T.dropped, value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('uncoupled'); }
       else if (e.id === 'collision' || e.id === 'jackknife') {
-        hud.eventWarn = { text: e.text || (e.id === 'jackknife' ? 'Jackknife · straighten the steering' : 'Collision'), tone: 'danger', until: hud.t + 2.5 };
+        hud.eventWarn = { text: e.text || (e.id === 'jackknife' ? T.jackknife : T.collision), tone: 'danger', until: hud.t + 2.5 };
         cue('impact');
       }
     }
@@ -526,15 +641,16 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     if ((hud.saveClock += dt) >= SAVE_EVERY) { hud.saveClock = 0; save(); }
 
     // Speed is a gauge, so it changes at once; the battery percentage rolls.
-    put(el.spd, 'text', Math.round(Math.abs(s.v) / MPH), v => { el.spd.textContent = v; });
+    put(el.spd, 'text', Math.round(speedIn(Math.abs(s.v))), v => { el.spd.textContent = v; });
     const pct = clamp(s.batteryKWh / Sim.PARAMS.batteryKWh * 100, 0, 100), whole = Math.round(pct);
     put(el.batt, 'fill', Math.round(pct * 4), () => { el.batt.style.transform = `scaleX(${pct / 100})`; });
     if (whole !== hud.battery) {
       if (hud.battery > whole && (whole === 15 || whole === 5))
-        hud.battWarn = { text: `Battery ${whole}% · find a charger`, tone: whole === 5 ? 'danger' : 'warn', until: hud.t + 4 };
+        hud.battWarn = { text: T.batteryWarn(whole), tone: whole === 5 ? 'danger' : 'warn', until: hud.t + 4 };
       hud.battery = whole;
       battPct(`${whole}%`, whole);
       data(el['ui-speed'], 'battery', whole <= 5 ? 'danger' : whole <= 15 ? 'warn' : '');
+      el.battLow.hidden = whole > 15;   // the amber or red also reads as a word
     }
 
     // The objective, its distance, progress and live section timer, polled at 10 Hz; the route at 2 Hz.
@@ -551,7 +667,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       put(el['ui-detail'], 'text', detail, v => { if (v) el['ui-detail'].textContent = v; });
       data(el['ui-obj'], 'detail', String(!!detail));
       show1(el['ui-dist'], ahead != null);
-      if (ahead != null) objDist(miles(ahead), ahead);
+      if (ahead != null) objDist(distance(ahead), ahead);
       data(el.hud, 'progress', String(o.progress != null));
       if (o.progress != null) put(el['ui-progress'], 'p', Math.round(o.progress * 200), () => { el['ui-progress'].style.transform = `scaleX(${clamp(o.progress, 0, 1)})`; });
       hud.timer = o.timer;
@@ -571,7 +687,9 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       const f = timer.limitSec > 0 ? timer.sec / timer.limitSec : null;
       data(section, 'tone', f > 1 ? 'over' : f > 0.85 ? 'near' : '');
       data(section, 'bar', String(f != null));
-      sectionLabel(timer.limitSec > 0 ? `${/^par$/i.test(timer.label) ? 'Elapsed' : timer.label} · par ${clock(timer.limitSec)}` : timer.label); sectionValue(stopwatch(timer.sec), timer.sec, true);
+      // near and over par read as words as well as amber and red
+      const label = timer.limitSec > 0 ? T.parLabel(/^par$/i.test(timer.label) ? T.elapsed : timer.label, clock(timer.limitSec)) : timer.label;
+      sectionLabel(f > 1 ? `${label} · ${T.overPar}` : f > 0.85 ? `${label} · ${T.nearPar}` : label); sectionValue(stopwatch(timer.sec), timer.sec, true);
       if (f != null) put(el['ui-section-bar'], 'f', Math.round(f * 200), () => { el['ui-section-bar'].style.transform = `scaleX(${clamp(f, 0, 1)})`; });
     }
 
@@ -582,10 +700,14 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     if (hud.swingFor > 0.15) hud.swing = s.rollRisk > 0.8 ? 2 : Math.max(hud.swing, 1);
     else if (hud.swingOff > 0.6) hud.swing = 0;
     const live = w => w && hud.t < w.until ? w : null;
-    const swing = hud.swing ? { text: hud.swing === 2 ? 'Rollover risk · slow down' : 'Trailer swinging out · ease off', tone: hud.swing === 2 ? 'danger' : 'warn' } : null;
+    const swing = hud.swing ? { text: hud.swing === 2 ? T.rollover : T.swing, tone: hud.swing === 2 ? 'danger' : 'warn' } : null;
     const warn = live(hud.eventWarn) ?? swing ?? live(hud.battWarn);
     show1(el['ui-warn'], !!warn);
     if (warn) { data(el['ui-warn'], 'tone', warn.tone); warnText(warn.text); }
+
+    const tip = hint();
+    show1(el['ui-hint'], !!tip);
+    if (tip) hintText(tip);
 
     // Speeding: the posted limit appears beside the speed only while the rig is over it.
     if ((hud.limitPoll -= dt) <= 0) { hud.limitPoll = 0.25; hud.limit = limitAt(s.x, s.y); }
@@ -593,13 +715,13 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     const speeding = hud.overFor > 1.5;
     show1(el['ui-limit'], speeding);
     data(el['ui-speed'], 'speeding', String(speeding));
-    if (speeding) put(el['ui-limit-value'], 'text', Math.round(hud.limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
+    if (speeding) put(el['ui-limit-value'], 'text', metric() ? Math.round(hud.limit / KMH / 10) * 10 : Math.round(hud.limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
 
     // Couple or uncouple, offered once the rig has stood still for a moment.
     hud.stoppedFor = speed < 0.2 ? hud.stoppedFor + dt : 0;
     const act = hud.stoppedFor > 0.6 ? hud.action : null;
     show1(el['ui-act'], !!act);
-    if (act) put(el['ui-act'], 'text', act, v => { el['ui-act'].textContent = v === 'couple' ? 'Couple' : 'Uncouple'; });
+    if (act) put(el['ui-act'], 'text', act, v => { el['ui-act'].textContent = v === 'couple' ? T.couple : T.uncouple; });
   }
 
   // The fifth-wheel action that fits the rig now: a mission that hauls a trailer offers Couple after backing up and
@@ -615,7 +737,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   // ---------- Keyboard entry points and boot ----------
   addEventListener('keydown', e => {   // up and down move the board's selection; index.html routes Enter, P and U
-    if (screen !== 'board' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    if (screen !== 'board' || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.target.closest?.('dialog')) return;
     const i = LIST.findIndex(m => m.id === selected) + (e.key === 'ArrowUp' ? -1 : 1);
     if (LIST[i]) select(LIST[i].id);
   });
@@ -625,6 +747,28 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     else if (screen === 'results') resultsMain?.();
   }
 
+  // ---------- Settings sheet: one row of choices per setting; every change applies and saves at once ----------
+  function applySettings() {
+    document.body.dataset.pedals = settings.pedals;
+    el.spdUnit.textContent = T.units[settings.units];
+    if (screen === 'board' && selected) drawBrief(byId.get(selected), false);
+  }
+  el.settingsBody.replaceChildren(...Object.entries(CHOICES).map(([key, values]) => {
+    const group = document.createElement('fieldset'), row = span('ui-seg', '');
+    group.className = 'ui-set';
+    group.append(Object.assign(document.createElement('legend'), { textContent: T.set[key] }), row);
+    for (const value of values) {
+      const input = Object.assign(document.createElement('input'), { type: 'radio', name: `set-${key}`, value, checked: settings[key] === value });
+      input.addEventListener('change', () => { settings[key] = value; store(SETTINGS_KEY, JSON.stringify(settings)); applySettings(); });
+      const label = document.createElement('label');
+      label.append(input, span('', T.set[`${key}_${value}`]));
+      row.append(label);
+    }
+    return group;
+  }));
+
+  for (const node of document.querySelectorAll('[data-t]')) node.textContent = T[node.dataset.t];
+  for (const node of document.querySelectorAll('[data-t-label]')) node.setAttribute('aria-label', T[node.dataset.tLabel]);
   el.pause.innerHTML = icon('pause');
   $('cam').innerHTML = icon('camera');
   $('snd').innerHTML = icon('sound', ' on') + icon('mute', ' off');
@@ -633,9 +777,10 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   el.resStars.innerHTML = [0, 1, 2].map(() => `<span class="ui-star">${icon('star')}${icon('star')}</span>`).join('');
   resetHud();
   openBoard();
+  applySettings();
 
   return {
-    step, frame, primary, pause, hitch,
+    step, frame, primary, pause, hitch, learn,
     target: () => screen === 'drive' ? hud.target : null,
     nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem } : null,
     fatal(message) { brief.text(message); el.go.hidden = true; el.briefNote.hidden = true; },
