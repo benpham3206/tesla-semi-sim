@@ -236,14 +236,21 @@ export function createAudio(env) {
           // iOS unlocks output only for a sound started inside the gesture.
           const tick = c.createBufferSource(); tick.buffer = c.createBuffer(1, 1, c.sampleRate); tick.connect(c.destination); tick.start();
           loadBuffers(c).then(files => { if (this.ctx === c) engine.attach(files); });
-          c.onstatechange = () => { if (this.ctx === c && c.state !== 'running') this.quiet(); };
+          // A call, Siri or another app suspends or interrupts the context. Fade out, then ask for it back.
+          c.onstatechange = () => { if (this.ctx === c && c.state !== 'running') { this.quiet(); this.resume(); } };
         } catch { return this.unavailable(); }
       }
       this.resume();
     },
-    resume() {
-      const c = this.ctx;
-      if (this.canPlay && (c?.state === 'suspended' || c?.state === 'interrupted')) c.resume().catch(() => {});
+    // Safe to call often: it asks only while the page is visible and the context is held, at most once a second.
+    // Browsers that refuse without a gesture get asked again by the next tap or key (index.html).
+    nextResume: 0,
+    resume(force = true) {
+      const c = this.ctx, now = performance.now();
+      if (!this.canPlay || document.hidden || !(c?.state === 'suspended' || c?.state === 'interrupted')) return;
+      if (!force && now < this.nextResume) return;
+      this.nextResume = now + 1000;
+      c.resume().catch(() => {});
     },
     unavailable() {
       if (this.ctx) this.ctx.close().catch(() => {});
@@ -285,7 +292,7 @@ export function createAudio(env) {
     },
     update(state, command, view, cam) {
       const c = this.ctx;
-      if (!this.canPlay || c?.state !== 'running') return this.quiet();
+      if (!this.canPlay || c?.state !== 'running') { this.resume(false); return this.quiet(); }
       const now = c.currentTime;
       if (!this.audible) {
         this.audible = true; this.nextMix = now;

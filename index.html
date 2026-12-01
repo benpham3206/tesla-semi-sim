@@ -660,6 +660,9 @@ function resize() {   // keeps the pixel ratio adaptive resolution settled on, r
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
+// A lost WebGL context (GPU reset, memory pressure, a backgrounded tab on iOS) comes back through three.js, which
+// re-uploads geometry and canvas textures. What the GPU itself drew is drawn again here.
+canvas.addEventListener('webglcontextrestored', () => { world.restore(); cabInt.restore(); resize(); });
 
 const mat = (color, o) => new T.MeshStandardMaterial({ color, roughness: 0.5, ...o });
 const elev = world.heightAt;
@@ -869,11 +872,15 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { resetInput(); audio.quiet(); }
   else audio.resume();
 });
+// Sound back after a call, Siri or another app: on return from the back-forward cache or focus, and on any tap or
+// key, since some browsers resume a context only inside a gesture.
+for (const type of ['pageshow', 'focus']) addEventListener(type, () => audio.resume());
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => audio.resume(), true);
 resize();
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
   lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch },
-  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt }, navFeed: { get: () => navFeed } });
+  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt }, navFeed: { get: () => navFeed }, tractor: { get: () => tractor } });
 // Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
 // so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
 await renderer.compileAsync(scene, cam);
