@@ -478,11 +478,11 @@ function resetInput() {
   for (const release of releases) release();
   keys.clear();
   touch.steer = null; touch.throttle = touch.brake = 0;
-  input.steer = input.throttle = input.brake = 0; keySteer = 0;
+  input.steer = input.throttle = input.brake = 0; keySteer = keyBrake = 0; tapped.clear();
 }
 bindPad($('steer'), e => {
   const r = $('steer').getBoundingClientRect();
-  touch.steer = clamp((e.clientX - (r.left + r.width / 2)) / (r.width / 2 - 34), -1, 1);
+  touch.steer = padSteer((e.clientX - (r.left + r.width / 2)) / (r.width / 2 - 34));
 }, () => { touch.steer = null; });
 for (const name of ['accel', 'brake']) {
   const el = $(name), key = name === 'accel' ? 'throttle' : 'brake';
@@ -508,20 +508,34 @@ addEventListener('keydown', e => {
   else if (k === 'enter' && !running) ui.primary();
   else if (k === 'escape' || k === 'p') ui.pause();
   else if (k === 'u') ui.hitch();
-  else keys.add(k);
+  else { keys.add(k); tapped.add(k); }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', resetInput);
 portrait.addEventListener('change', () => { resetInput(); if (portrait.matches) audio.quiet(); else audio.resume(); });
 
-let keySteer = 0;
+// Feel: tuned against the cohesion baseline's key ramp, stick dead zone and eased FOV; sim.js owns the vehicle.
+// Steering pad: a dead zone so a resting thumb holds straight, then expo for fine corrections near centre.
+const padSteer = x => { const a = clamp((Math.abs(x) - 0.08) / 0.92, 0, 1); return Math.sign(x) * (0.6 * a + 0.4 * a ** 3); };
+// Keys: a held steer key winds on slower as speed rises (90% in 0.3 s parked, 0.9 s at 60 mph), since steer 1 asks
+// for the stability-control limit; it self-centres in 0.2 s, and a smoothstep removes the edge where a push starts.
+// The brake key bites at 55% and squeezes to full over 0.5 s, so a tap slows and a hold stops hard.
+// tapped: a key pressed and released between two frames still counts for one frame, so no press is ever lost.
+let keySteer = 0, keyBrake = 0;
+const tapped = new Set();
 function readInput(dt) {
-  const left = keys.has('arrowleft') || keys.has('a'), right = keys.has('arrowright') || keys.has('d');
-  const target = (right ? 1 : 0) - (left ? 1 : 0);
-  keySteer += clamp(target - keySteer, -2.5 * dt, 2.5 * dt);
-  input.steer = touch.steer ?? keySteer;
-  input.throttle = Math.max(touch.throttle, keys.has('arrowup') || keys.has('w') ? 1 : 0);
-  input.brake = Math.max(touch.brake, keys.has('arrowdown') || keys.has('s') || keys.has(' ') ? 1 : 0);
+  const held = k => keys.has(k) || tapped.has(k);
+  const left = held('arrowleft') || held('a'), right = held('arrowright') || held('d');
+  const target = (right ? 1 : 0) - (left ? 1 : 0), pace = s ? clamp(Math.abs(s.v) / 27, 0, 1) : 0;
+  const rate = target && Math.sign(target) === Math.sign(keySteer || target) ? 1 / (0.35 + 0.75 * pace) : 5;
+  keySteer += clamp(target - keySteer, -rate * dt, rate * dt);
+  const ks = Math.min(1, Math.abs(keySteer));
+  input.steer = touch.steer ?? Math.sign(keySteer) * ks * ks * (3 - 2 * ks);
+  const braking = held('arrowdown') || held('s') || held(' ');
+  keyBrake = braking ? Math.min(1, Math.max(0.55, keyBrake + dt / 0.5 * 0.45)) : 0;
+  input.throttle = Math.max(touch.throttle, held('arrowup') || held('w') ? 1 : 0);
+  input.brake = Math.max(touch.brake, keyBrake);
+  tapped.clear();
   $('knob').style.transform = `translateX(${input.steer * ($('steer').clientWidth / 2 - 34)}px) rotate(${input.steer * 90}deg)`;
   $('accel').firstElementChild.style.height = input.throttle * 100 + '%';
   $('brake').firstElementChild.style.height = input.brake * 100 + '%';
@@ -681,14 +695,15 @@ function lerpState(a, b, t) {
 // Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
 // Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
 const camAudio = { dist: 14, vr: 0 }; let lastDist = 14;   // audio.update reads distance and radial speed for Doppler
-let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0;
-const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0 }, shake = { x: 0 };
+let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0, fovNow = 0;
+const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0, y: 0 }, shake = { x: 0 };
 const spring = (o, target, w, z, dt) => {
   const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
   for (let i = 0; i < n; i++) { o.v += (-w * w * (o.x - target) - 2 * z * w * o.v) * h; o.x += o.v * h; }
 };
 // Vertical FOV in degrees, narrowed so the horizontal FOV never exceeds hMax: ultrawide phones keep a 16:9 view.
-function setFov(vDeg, hMaxDeg, near) {
+function setFov(vDeg, hMaxDeg, near, dt = 0, cut = true) {
+  vDeg = fovNow = cut ? vDeg : fovNow + (vDeg - fovNow) * (1 - Math.exp(-dt / 0.4));
   const vMax = 2 * Math.atan(Math.tan(hMaxDeg * Math.PI / 360) / cam.aspect) * 180 / Math.PI, f = Math.min(vDeg, vMax);
   if (Math.abs(cam.fov - f) > 0.01 || cam.near !== near) { cam.fov = f; cam.near = near; cam.updateProjectionMatrix(); }
 }
@@ -728,21 +743,25 @@ function render(v, dt) {
     head.x += (clamp(-s.accel * 0.004, -0.05, 0.05) * m - head.x) * hk;
     head.p += (clamp(-s.accel * 0.0025, -0.012, 0.012) * m - head.p) * hk;
     head.r += (clamp(-s.latAccel * 0.0016, -0.012, 0.012) * m - head.r) * hk;
+    // the driver glances into the turn: up to 0.1 rad of yaw with the wheel, eased like the rest of the head
+    head.y += (clamp(-s.delta / P.maxSteer * 0.16, -0.1, 0.1) * m - head.y) * (1 - Math.exp(-dt * 4));
     const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
     body.updateWorldMatrix(true, false);
     cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
-    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(head.p + sy * 0.3, 0, head.r + sr)));
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(head.p + sy * 0.3, head.y, head.r + sr, 'YXZ')));
     upAng = v.th;
-    setFov(66 + (calm ? 0 : pace * 3), 100, 0.3);
+    setFov(66 + (calm ? 0 : pace * 3), 100, 0.3, dt, cut);
   } else {
     // chase: the camera heading eases toward the truck's; the offset springs back and up, with surge lag
     orbit = running ? 0 : orbit + dt * 0.15;
+    // the heading eases at 3/s but never trails the truck by more than 0.3 rad, so a tight turn keeps the rig framed
     camYaw = cut && running ? v.th : camYaw + wrap(v.th - camYaw) * k / 2;
+    if (running) camYaw = v.th - clamp(wrap(v.th - camYaw), -0.3, 0.3);
     upAng = camYaw + orbit;
     const dBack = (v.coupled ? 27 : 13) + sp * 0.25 + (calm ? 0 : clamp(s.accel * 0.35, -2, 2)), dUp = v.coupled ? 10 : 5.5;
     if (cut) { back.x = dBack; back.v = 0; rise.x = dUp; rise.v = 0; }
     const w = calm ? 12 : 4.5; spring(back, dBack, w, 0.9, dt); spring(rise, dUp, w, 0.9, dt);
-    setFov(55 + (calm ? 0 : pace * 8), 90, 1);
+    setFov(55 + (calm ? 0 : pace * 8), 90, 1, dt, cut);
     cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * back.x, e + rise.x, v.y - Math.sin(upAng) * back.x);
     cam.lookAt(v.x + fx * 6, e + 2.5, v.y + fy * 6);
   }
