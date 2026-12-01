@@ -63,6 +63,22 @@ Defect found at integration: the browser added parked Semis to the collision wor
 - Release bar in `docs/plan.md`: real devices, iOS Safari offline, frame time on hardware, and the audio pass to the owner's bar.
 - Nobody has played a whole mission by hand in the browser. Only the bot has completed them, in Node.
 
+### Drive feel (plan unit 9, first pass, 2026-12-01)
+
+A reviewer saw mission 1 stay at 0 mph with W held. Through the real page (board, Go, keys or the Go pedal, 844×390 and 1280×720, fresh and resumed runs, source and built `dist/`) the rig moved on the first frame every time. One input-loss path was real: a key pressed and released between two frames never reached the sim, which a long frame (shader compile, chunk streaming) turns into a lost press. Keys now latch for one frame. The input and camera mapping in `index.html` was then tuned against the cohesion baseline; `sim.js` `PARAMS` are unchanged.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Press and release inside one frame | Lost | Throttle 1 for a frame; rig moves |
+| Key steer to 90%, parked / 60 mph | 0.37 / 0.37 s | 0.28 / 0.90 s |
+| Key steer release to 10% | 0.33 s | 0.13 s (self-centres) |
+| Steer after a 0.1 s key tap at 60 mph | 0.25 | 0.02 |
+| Touch pad steer at 5% / 25% / 50% travel | 0.05 / 0.25 / 0.50 | 0 / 0.11 / 0.31 (dead zone and expo, full at the edge) |
+| Brake key, first frame / 0.25 s | 1 / 1 | 0.55 / 0.76 (tap slows, hold stops hard) |
+| Chase FOV jump on a 4° speed step | 4° in one frame | eased, 0.4 s time constant |
+| Chase yaw lag | uncapped | capped at 0.3 rad |
+| Cab head yaw into a full-lock turn | none | 0.075 rad; 0 with reduced motion |
+
 ### Next bottleneck
 
 Play every mission by hand on the bar devices and tune fairness: par times, docking tolerances and warnings.
