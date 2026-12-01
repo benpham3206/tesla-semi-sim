@@ -9,7 +9,7 @@ Build a landscape 3D phone game, played in the browser, that feels like a short-
 - `index.html` runs from any static host with no build step. The only dependency is Three.js, vendored as its ES module build and loaded through an import map. It needs Safari 16.4+ or Chrome 89+.
 - The sim is playable by touch in landscape; portrait asks the player to rotate the phone. It can be added to the home screen and then launches fullscreen. The left thumb steers, the right controls acceleration and braking, D/R selects a gear, and reverse switches to a top-down docking view. Keyboard controls work on desktop.
 - Physics uses a fixed 60 Hz timestep independent of frame rate.
-- `tests/sim.test.js` checks 0–60 mph in 17–24 seconds at 82,000 lb GCW and about 1.4–2.0 kWh/mi at 55 mph on flat ground at full load. Tesla publishes about 20 seconds and under 2 kWh/mi, respectively.
+- `tests/sim.test.js` checks 0–60 mph in 17–24 seconds at 82,000 lb GCW and about 1.4–2.0 kWh/mi at 55 mph on flat ground at full load. Tesla's 2026 specifications give 1.7 kWh/mi; the 20-second 0–60 mph figure comes from Tesla's earlier Semi page (see `docs/fact-check.md`).
 - A heavier load stops in a longer distance, the trailer cuts inside the tractor in a turn, and climbing costs more power.
 - Every mission takes at most 15–20 minutes for a competent player. A mission in progress survives the app being backgrounded or reloaded.
 - The career has missions that unlock in order. Loading and unloading change the trailer's cargo mass, and the truck then drives heavier or lighter.

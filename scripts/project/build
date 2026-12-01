@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p dist/vendor/three
-cp index.html sim.js manifest.webmanifest icon.png dist/
+mkdir -p dist/vendor/three/addons/objects dist/vendor/three/addons/utils
+cp index.html sim.js world.js manifest.webmanifest icon.png dist/
 cp vendor/three/three.module.min.js vendor/three/three.core.min.js vendor/three/LICENSE dist/vendor/three/
+cp vendor/three/addons/objects/Sky.js dist/vendor/three/addons/objects/
+cp vendor/three/addons/utils/BufferGeometryUtils.js dist/vendor/three/addons/utils/

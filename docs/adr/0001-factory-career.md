@@ -10,38 +10,44 @@ The game becomes a short-session trucking career set on a compressed map of Giga
 
 - Trucking sims are fun because of five things: a vehicle with weight, a skill to master (reversing a trailer into a door), a sense of place, light stakes (time, cargo, energy), and progress. Phones add a sixth: a session must survive a phone call.
 - The real place gives the sense of place. Every mission comes from real Semi operations: new trucks leaving the line, the campus Megacharger, the Giga Nevada battery-pack shuttle, TRIC warehouse drop-and-hook and live unloads, and customer handovers (first deliveries at Giga Nevada in 2022; volume handovers on 24 September 2026). Research notes: `STATUS.md` references.
-- **Compression.** I-80 is compressed 2.5× and TRIC 1.5×. The campus stays at about real scale. At real scale the factory-to-Sparks run alone is 17–22 minutes before docking. Compressed, the longest mission is about 13–18 minutes with docking. That meets the 15–20 minute cap and keeps highway stretches from dragging.
+- **Real scale, near destinations.** Nothing is compressed. Distances, grades and building footprints are the real ones, because a compressed map stops being the place it claims to be. The 15–20 minute cap is met by choosing near destinations instead: every mission warehouse is a real one inside TRIC, not in Sparks. Measured round trips are 7–21 minutes (see `STATUS.md`). Sparks is 25 km of I-80 away and does not fit, so the customer sits at the Patrick interchange, 9 km west.
 - **Fiction.** Customer companies are fictional. Real customer brands imply endorsement. Real places and roads stay, because they give the game its sense of place and are public geography.
 
 ## Map contract
 
 The map lives in `map.js`, a classic script like `sim.js`, so Node checks and the browser share one definition. It is data first. The physics, missions and renderer all derive from it.
 
+`map.js` is generated, not written: `node tools/build-map.mjs` rebuilds it from OpenStreetMap geometry and USGS elevation, caching its downloads under `tools/.cache`. Change the generator, never the output. The file carries the attribution the licences require.
+
 - Units are metres. x points east and y points south, the same convention as `sim.js`. Heading is in radians from +x.
-- Elevation is z, in metres above the Clark interchange (I-80 exit 32).
+- Elevation is z, in metres above the Semi Factory pad, which `map.js` records as 1409.4 m above sea level.
   - Road vertices carry their surface z. Paved areas and buildings carry a flat z.
-  - Terrain off the roads is a deterministic function that meets every road and paved edge exactly.
-- `roads` are polylines `{ id, name, width, speed, pts: [[x, y, z]...] }`. Ramps are short roads that overlap the roads they join.
-- `paved` areas are flat aprons and lots. `buildings` are boxes; openings, such as the end-of-line bay, are separate boxes around a gap.
+  - `terrain` is a height sample every 32 m over `bounds`, stored as base64 Int16 decimetres and read through `MAP.heightAt(x, y)`, the one height function physics and the renderer share. It is blended into road and apron surfaces within 70 m, so the ground meets them.
+- `roads` are polylines `{ id, name, width, speed, pts: [[x, y, z]...] }`. A divided road is one entry per carriageway, with `-wb`, `-eb`, `-nb` or `-sb` for the direction of travel. Ramps are short roads that overlap the roads they join.
+- `paved` areas are flat aprons and lots. `buildings` are real footprint polygons with an estimated height.
 - `docks` are trailer-rear targets. Their heading is the way the rig faces when docked.
-- `slots` are parking, charging, scale and handover stops, each with a kind.
+- `slots` are parking, charging, scale, start, stop and turnaround stops, each with a kind.
+- `features` are course furniture: `bumps` strips across a road, `barrels` as point obstacles.
 - `sites` name the destinations the missions and the GPS use.
-- **Decision about the unknown layout.** Public sources do not say which side of the main Gigafactory the Semi factory stands on. The map puts it south of the main building, and this is labelled as an assumption in the data.
+- **The layout is no longer a guess.** OpenStreetMap way 1494498034 and satellite imagery put the Semi Factory about 1 km north-north-west of the main Gigafactory building, not south of it. Its dock doors face north onto the truck court, and the generator derives docks and aprons from that real footprint.
 
 ## Missions (v1)
 
 Most missions unlock in order. Each has a par time, pay, and a star rating built from time, cargo condition, collisions, energy and precision.
 
-| # | Mission | Steps | Expected time |
+| # | Mission | Steps | Measured time (real scale) |
 | --- | --- | --- | --- |
-| 1 | End of line | Drive a new truck out of the end-of-line bay to its slot in the outbound rows | 4–6 min |
-| 2 | Road test | Reach 40 mph on the campus test straight, stop in the box on regen and brakes, return | 5–7 min |
-| 3 | Top-up | Start at 25%, park at a Megacharger stall, charge to 80% (time-compressed), park in the outbound rows | 5–7 min |
-| 4 | Cells next door | Couple at the main building's docks, haul to the Semi factory's dock door, unload, drop the trailer | 7–10 min |
-| 5 | Drop and hook | Haul a loaded trailer down USA Parkway and I-80 to the Waltham Way warehouse, drop it, hook an empty one, return | 12–16 min |
-| 6 | First truck | Drive a customer-livery Semi to the customer's Sparks distribution centre and stop on the handover mark | 12–15 min |
-| 7 | Live unload | At Waltham Way: check in at the gate, back into the assigned door, unload, sign, leave | 10–14 min |
-| 8 | Sparks beverage run | Full load from the campus to the Sparks distribution centre's door. Stop on the westbound weigh-station scale on the way | 15–20 min |
+| 1 | End of line | Drive a new truck from the line to its slot in the outbound rows | 6.9 min |
+| 2 | Validation pass | Bobtail circuit from Zanegler's footage: NVH bump strips, U-turn at the barrels, stop box in the staff car park, 0–60 on the Milan Drive straight, park | 14.0 min |
+| 3 | Top-up | Start low, charge at a campus Megacharger (time-compressed), park in the outbound rows | 11.6 min |
+| 4 | Cells next door | Couple at the Gigafactory docks, haul to a Semi Factory dock door, unload, drop | 15.3 min |
+| 5 | Drop and hook | Loaded trailer to the Milan Drive warehouse, drop, hook an empty, return | 11.5 min |
+| 6 | First truck | Customer-livery Semi on I-80 to Clark Ridge Beverage Co. at the Patrick interchange, stop on the handover mark | 17.1 min |
+| 7 | Live unload | At the Milan Drive warehouse: back into the assigned door, unload, sign, leave | 14.5 min |
+| 8 | Beverage run | Full load via the USA Parkway weighbridge to Clark Ridge's door; docking allowance trimmed to stay under 20 min | about 19.5 min |
+| 9 | Grade validation | Loaded climb up USA Parkway, turning 6 km in, and back; inspired by reported loaded grade testing near Giga Nevada | 18.6 min |
+
+Times come from `tools/build-map.mjs` route measurement (posted limits, grade-limited speed at 500 kW, junction allowance, manoeuvre minutes). The Waltham Way warehouse (12.6 km round trip) and the full summit run (21.7 min) exceed the cap and stay out of v1.
 
 Loading and unloading change the trailer's cargo mass. The truck then really drives heavier or lighter.
 
