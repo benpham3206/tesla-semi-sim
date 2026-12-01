@@ -159,19 +159,68 @@ function writer() {
   };
 }
 
-// ---------- Career record: parsed at the storage boundary, trusted inside ----------
+// ---------- Saves: versioned, migrated and parsed at the storage boundary, trusted inside ----------
+// A save that cannot be read is moved aside under QUARANTINE + key, never overwritten, and the game starts clean.
+// A save from a newer build is set aside the same way rather than downgraded, so going back a version loses nothing.
+const CAREER_V = 1;
+const QUARANTINE = 'semi.quarantine.';
+// CAREER_MIGRATE[n] turns a version-n record into version n + 1. Version 0 is the unversioned record of the
+// pre-release builds: the same fields, without `v`.
+const CAREER_MIGRATE = { 0: raw => ({ ...raw, v: 1 }) };
+// RUN_MIGRATE[n] does the same for a run snapshot, whose version missions.js stamps as run.v. Version 1 is the first.
+const RUN_MIGRATE = {};
+const RUN_V = 1;
+const read = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const store = (key, value) => { try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch {} };
+function quarantine(key, text, why) {
+  console.warn(`Save ${key} set aside (${why}); starting clean. The original is in ${QUARANTINE + key}.`);
+  store(QUARANTINE + key, text);
+  store(key, null);
+}
+const isRecord = v => !!v && typeof v === 'object' && !Array.isArray(v);
+// Runs each step from `from` up to `to`; throws when a step is missing (an unknown or future version).
+function migrate(raw, steps, from, to) {
+  if (!Number.isInteger(from) || from < 0 || from > to) throw new Error(`version ${from} is not one this build reads`);
+  for (let n = from; n < to; n++) {
+    if (!steps[n]) throw new Error(`no migration from version ${n}`);
+    raw = steps[n](raw);
+  }
+  return raw;
+}
+
 function loadCareer() {
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(CAREER_KEY)); } catch {}
+  const text = read(CAREER_KEY), blank = { v: CAREER_V, missions: {}, totalPay: 0, deliveries: 0 };
+  if (!text) return blank;
+  let raw;
+  try {
+    raw = JSON.parse(text);
+    if (!isRecord(raw) || raw.missions !== undefined && !isRecord(raw.missions)) throw new Error('not a career record');
+    raw = migrate(raw, CAREER_MIGRATE, raw.v ?? 0, CAREER_V);
+  } catch (e) { quarantine(CAREER_KEY, text, e.message); return blank; }
+  // Field by field: a damaged entry is dropped or clamped, and the rest of the record survives.
   const num = (v, fallback) => Number.isFinite(v) ? v : fallback;
   const missions = {};
-  for (const [id, r] of Object.entries(raw?.missions ?? {})) {
-    if (!r || typeof r !== 'object') continue;
+  for (const [id, r] of Object.entries(raw.missions ?? {})) {
+    if (!isRecord(r)) continue;
     missions[id] = { stars: clamp(Math.round(num(r.stars, 0)), 0, 3), bestScore: num(r.bestScore, 0), bestTimeSec: num(r.bestTimeSec, 0) };
   }
-  return { missions, totalPay: Math.max(0, num(raw?.totalPay, 0)), deliveries: Math.max(0, Math.round(num(raw?.deliveries, 0))) };
+  return { v: CAREER_V, missions, totalPay: Math.max(0, num(raw.totalPay, 0)), deliveries: Math.max(0, Math.round(num(raw.deliveries, 0))) };
 }
-const store = (key, value) => { try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch {} };
+
+// The run in progress, as missions.js restores it, or null. Anything unreadable is quarantined.
+function loadRun(Missions, map, known) {
+  const text = read(RUN_KEY);
+  if (!text) return null;
+  try {
+    let raw = JSON.parse(text);
+    if (!isRecord(raw)) throw new Error('not a run snapshot');
+    raw = migrate(raw, RUN_MIGRATE, raw.v, RUN_V);
+    const r = Missions.restore(JSON.stringify(raw), map), res = Missions.result(r);
+    if (!known(res.id)) throw new Error(`unknown mission ${res.id}`);
+    if (res.done || res.failed) { store(RUN_KEY, null); return null; }   // a finished run is stale, not corrupt
+    return { run: r, id: res.id };
+  } catch (e) { quarantine(RUN_KEY, text, e.message); return null; }
+}
 
 // Road speed limits from the map, for the speeding cue. A coarse grid keeps each lookup to the few segments nearby,
 // so it costs the same on the compressed map and on a real-scale one.
@@ -258,17 +307,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   function setScreen(next) { screen = next; document.body.dataset.ui = next; }
 
   // ---------- Saved run ----------
-  function restoreSaved() {
-    let text = null;
-    try { text = localStorage.getItem(RUN_KEY); } catch {}
-    if (!text) return null;
-    try {
-      const r = Missions.restore(text, map), res = Missions.result(r);
-      if (byId.has(res.id) && !res.done && !res.failed) return { run: r, id: res.id };
-    } catch {}
-    store(RUN_KEY, null);
-    return null;
-  }
+  function restoreSaved() { return loadRun(Missions, map, id => byId.has(id)); }
   const save = () => { if (run && (screen === 'drive' || screen === 'pause')) store(RUN_KEY, Missions.snapshot(run)); };
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });

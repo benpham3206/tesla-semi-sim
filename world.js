@@ -1195,7 +1195,13 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
     sun.target.position.copy(centre);
     sun.position.copy(centre).addScaledVector(SUN_DIR, SHADOW_DISTANCE);
   }
-  return { materials: MATERIALS, follow, update, heightAt, far: VIEW_FAR, obstacles, stats: () => ({ chunks: chunks.size, active: active.size, built, buildMs, queued: queue.length + (job ? 1 : 0) }) };
+  // After a lost WebGL context comes back. three.js re-uploads geometry, chunks and canvas textures on its own; the sky
+  // and the image-based light were rendered on the GPU, so they are baked again.
+  function restore() {
+    for (const t of [scene.background, scene.environment]) t?.dispose?.();
+    bakeSky(scene, renderer);
+  }
+  return { materials: MATERIALS, follow, update, restore, heightAt, far: VIEW_FAR, obstacles, stats: () => ({ chunks: chunks.size, active: active.size, built, buildMs, queued: queue.length + (job ? 1 : 0) }) };
 }
 
 // Road class: one-way carriageways (ids ending -eb, -wb, -nb, -sb, ...) and ramps get lane paint; the surface bias

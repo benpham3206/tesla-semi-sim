@@ -48,12 +48,16 @@ The quality bar is an official Tesla release. The game must still never present 
 - [ ] **Accessibility.** WCAG AA contrast over the scene. `prefers-reduced-motion` respected everywhere. Status colours safe for colour-blind players and paired with a shape or word. Every sound cue has a visual equivalent. Steering sensitivity, pedal layout and camera are adjustable.
 - [ ] **Units and language.** mph or km/h (mph by default in the US). All strings live in one table.
 - [ ] **First run.** A guided first mission teaches the pedals, regen, reversing and the camera in under 60 seconds. Hints retire once the player shows the skill.
-- [ ] **Robust state.** Saves are versioned with migrations. A corrupt save is detected and recovered without crashing. A lost WebGL context restores. Audio recovers after interruptions such as calls, Siri or another app.
+- [ ] **Robust state.** (`tools/robust-probe.mjs`)
+  - [x] Saves are versioned with migrations.
+  - [x] A corrupt save is detected and recovered without crashing.
+  - [x] A lost WebGL context restores.
+  - [ ] Audio recovers after interruptions such as calls, Siri or another app. Passes in Chrome; iOS needs the owner's check.
 - [ ] **Performance.**
-  - 120 Hz ProMotion paced correctly.
-  - First interactive frame under 3 s on a mid phone over 4G, measured.
-  - No thermal throttling over a 20-minute mission on an iPhone (owner check).
-  - Memory stable over a full career run.
+  - [x] 120 Hz ProMotion paced correctly (simulated 120 Hz vsync; owner to confirm on a ProMotion device).
+  - [ ] First interactive frame under 3 s on a mid phone over 4G, measured. Measured 3.7 s (Fast 4G) and 6.7 s (Slow 4G) at 4x CPU in SwiftShader.
+  - [ ] No thermal throttling over a 20-minute mission on an iPhone (owner check).
+  - [ ] Memory stable over a full career run. Stable over two rounds of three missions, each driven briefly.
 - [ ] **Offline install.** A service worker caches the game so it launches from the home screen without network.
 - [ ] **Device matrix.** iPhone, iPad, MacBook (Safari and Chrome) and Galaxy S24: touch, audio, frame time and layout signed off by the owner.
 - [ ] **Security.** A strict Content-Security-Policy and security headers in `vercel.json`. No third-party requests at runtime.

@@ -87,6 +87,23 @@ The HUD and cab nav read one next-manoeuvre and route-remaining value (`ui.js`),
 
 Play every mission by hand on the bar devices and tune fairness: par times, docking tolerances and warnings.
 
+## Robust state and pacing (2026-12-01)
+
+`node tools/robust-probe.mjs [--dir dist] [--only saves,context,audio,pacing,boot,memory]` proves each item in headless Chrome (SwiftShader) and exits non-zero on a failure.
+
+- **Saves.** The career record now carries `v: 1`; an unversioned pre-release record migrates to it. The run snapshot keeps the `v` that `missions.js` stamps, with a migration table in `ui.js` (empty: v1 is the first). A save that fails to parse, has the wrong shape, an unknown mission, or an unknown or future version moves to `semi.quarantine.<key>`, and the game starts clean. A future version is set aside, not downgraded. Thirteen injected cases pass, plus a legacy career with a v1 run that resumes.
+- **WebGL context loss.** On `webglcontextrestored`, `world.restore()` bakes the sky and image-based light again, and `cabInt.restore()` repaints both screens. three.js re-uploads the geometry, chunks and canvas textures itself. After `loseContext` and `restoreContext` mid-drive: same draw calls (37), mean luminance 127.3 then 126.7, 9 chunks, cab screens drawn, no errors.
+- **Audio.** `audio.resume()` now runs on state changes, every frame while the context is held (throttled to once a second), on `pageshow`, `focus`, and any tap or key. It stays off while the page is hidden. With the context suspended and no gesture, sound came back with gain 1. It stays suspended while hidden and comes back on return. iOS `interrupted` was not run on a device.
+- **Pacing.** The loop was already right, so it is unchanged. Under a simulated vsync with jitter 0 / 0.4 ms at 120 Hz and 0 ms at 60 Hz, there were 79–81 steps per 80 expected (160/160 at 60 Hz) and never two in one frame. The drawn rig's worst frame-to-frame speed change was 0.36%, 0.24% and 0.16%. The cab camera once hopped about 0.1 m in one 120 Hz run; the drawn tractor did not. That points to terrain pitch under the eye, not the loop. Not confirmed.
+- **First interactive frame** (built `dist/`, gzipped, 4x CPU, SwiftShader): 3.7 s on Fast 4G (60 ms, 9 Mbps) and 6.7 s on Slow 4G (150 ms, 1.6 Mbps), 509 KB. Over the 3 s bar.
+- **Memory**, after forced GC at the board, across two rounds of missions 1–3 (6 s of driving each):
+  - Heap: 15.1 MB at boot, 17.5 MB after round 1, 17.7 MB after round 2.
+  - Geometries 111, textures 9, programs 9 and chunks 33 after each round.
+
+### Next bottleneck
+
+Boot time: 3.7 s against 3 s on Fast 4G. Then a full career run and an iOS interruption on the owner's devices.
+
 ## Evidence
 
 | Check | Result |
@@ -99,6 +116,7 @@ Play every mission by hand on the bar devices and tune fairness: par times, dock
 | Missions 1 and 6 played through the UI (built `dist/`) | Board, mission row and Go, then scripted keys for about 8 s. The rig spawned on its slot (mission 6 coupled). The HUD and cab nav showed the objective and route. Collisions: 0. `semi.run.v1` restored to the same mission |
 | Offline and CSP | Built `dist/` with the `vercel.json` headers. After the service worker took control, an offline reload started a mission. 0 CSP violations, 0 page errors. Not checked on iOS Safari |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
+| `node tools/robust-probe.mjs` | Pass: saves, context loss, audio, pacing and memory on source; boot on `dist/`. Numbers in Robust state and pacing above |
 | Real devices | Not yet checked |
 
 ## References

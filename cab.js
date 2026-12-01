@@ -97,6 +97,7 @@ export function buildCab(T, { params: P, map }) {
   const mkCanvas = () => Object.assign(document.createElement('canvas'), { width: W, height: H });
   const cL = mkCanvas(), cR = mkCanvas();
   const texL = screenOf(0, cL), texR = screenOf(1, cR);
+  for (const c of [cL, cR]) c.addEventListener('contextrestored', repaint);
 
   // Wheel: round Model 3/Y style, horizontal spokes, a lower spoke, no badge. Spins about its own normal (+Z here).
   const wt = mk(), wheelParts = wt.parts;
@@ -252,6 +253,8 @@ export function buildCab(T, { params: P, map }) {
   }
 
   let lastDraw = -1, clock = 0;
+  // Draw both screens on the next update: after a lost WebGL context, or a 2D canvas the browser cleared.
+  function repaint() { lKey.v = nKey.v = ''; lastDraw = -1; }
   return {
     group, mirrors, eye, screens: screenMeshes, spin,   // screens and spin are read by tests/cockpit.test.js
     wheel(angle) { spin.rotation.z = -angle; },
@@ -263,6 +266,7 @@ export function buildCab(T, { params: P, map }) {
       if (drawLeft(s)) texL.needsUpdate = true;
       if (drawRight(s, nav, Math.min(gap, 0.25))) texR.needsUpdate = true;
     },
+    restore: repaint,
     dispose() { for (const o of [group, mirrors, spin]) o.traverse?.(m => { m.geometry?.dispose(); m.material?.map?.dispose(); }); },
   };
 }
