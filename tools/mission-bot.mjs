@@ -189,7 +189,7 @@ function pathSpeed(s, pts, near, vmax, stopAtEnd) {
   }
   if (stopAtEnd) v = Math.min(v, Math.sqrt(2 * aDec * 0.6 * Math.max(0, total - near.s - 0.3)));
   const road = Sim.roadAt(W, s.x, s.y);
-  return Math.min(v, (road && road.speed ? road.speed : 15 * MPH) + 4 * MPH);   // a driver in a hurry, inside the 8 mph warning margin
+  return Math.min(v, (road && road.speed ? road.speed : 15 * MPH) + 7 * MPH);   // a driver in a hurry, inside the 8 mph warning margin
 }
 
 // Forward along pts at up to vmax; stops at the end if asked.
@@ -316,7 +316,7 @@ const MANEUVERS = {
   dock(bot, s, run, st) {
     const o = [st.door.x, st.door.y, st.door.heading];
     return lineUpAndBack(bot, s, run, o, {
-      stage: st.approach, min: 40, pull: 35, R: 20, trailer: true, point: trailerAxle, remain: s2 => { const r = Sim.trailerRear(s2); return Math.max(0, local(o, r)[0] - 0.25); } });
+      stage: st.approach, min: 40, pull: 35, R: 20, trailer: true, point: trailerAxle, remain: s2 => { const r = Sim.trailerRear(s2); return Math.max(0, local(o, r)[0] - 1.0); } });
   },
   couple(bot, s, run, st) {
     const o = [st.k.x, st.k.y, st.k.heading];
