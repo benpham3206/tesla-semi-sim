@@ -59,7 +59,7 @@ The quality bar is an official Tesla release. The game must still never present 
 - [ ] **Security.** A strict Content-Security-Policy and security headers in `vercel.json`. No third-party requests at runtime.
 - [ ] **Credits and licences.** An in-game screen and `CREDITS.md` with OpenStreetMap (ODbL), elevation data, Three.js (MIT), each audio texture's licence and author, and the reference creators credited for inspiration.
 - [ ] **Accuracy.** `docs/fact-check.md` lists every real-world claim the game makes (specs, factory layout, procedures, grades, distances) with source and confidence.
-- [ ] **Release assets.** Splash screen, app icons, Open Graph share image, a README hero GIF and screenshots, and a changelog.
+- [x] **Release assets.** Splash screen, app icons, Open Graph share image, a README hero GIF and screenshots, and a changelog.
 
 ## Not in v1
 
