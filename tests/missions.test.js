@@ -1,13 +1,9 @@
 #!/usr/bin/env node
-// Scripted driver for every mission: pure pursuit along Missions.route with speed control, Dubins paths to
-// line up, and reverse controllers for docking and coupling. Runs in Node, prints a table, and exits non-zero
-// unless every mission completes within 20 sim minutes.
-// Usage: node tools/mission-bot.mjs [--check] [--trace] [mission-id ...]
-//   --check also proves determinism and snapshot/restore: a second run from a mid-mission snapshot, fed the
-//   same inputs, must end in the identical snapshot.
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
+// Mission test: a scripted driver for every mission. Pure pursuit along Missions.route with speed control, Dubins
+// paths to line up, and reverse controllers for docking and coupling. Passes only if every mission completes, the
+// longest takes at most 20 sim minutes, and every run replays identically, both straight through and resumed from
+// a mid-mission Missions.snapshot/restore. It also measures par (docs/adr/0001-factory-career.md).
+// Usage: node tests/missions.test.js [--trace] [mission-id ...]
 const Sim = require('../sim.js'), Missions = require('../missions.js'), MAP = require('../map.js');
 const P = Sim.PARAMS, MPH = Sim.MPH, DT = 1 / 60, G = 9.81, CAP_MIN = 20, TRACE = process.argv.includes('--trace');
 const W = Missions.world(MAP);
@@ -396,7 +392,7 @@ function trace(run, st, what) {
   console.log(`  t=${f(s.time)} ${st.kind}/${st.id} x=${f(s.x)} y=${f(s.y)} th=${Math.round(s.th * 57.3)} psi=${Math.round(s.psi * 57.3)} v=${f(s.v)} gear=${s.gear} ${what}`);
 }
 
-const args = process.argv.slice(2), check = args.includes('--check'), ids = args.filter(a => !a.startsWith('--'));
+const args = process.argv.slice(2), check = true, ids = args.filter(a => !a.startsWith('--'));
 const list = Missions.LIST.filter(m => !ids.length || ids.includes(m.id));
 const rows = [];
 let ok = true, longest = 0, usSum = 0, frameSum = 0;
@@ -420,5 +416,5 @@ const table = [head, ...rows.map(r => check ? r : r.filter((_, i) => i !== 8))];
 const widths = head.map((_, i) => Math.max(...table.map(r => String(r[i]).length)));
 for (const r of table) console.log(r.map((c, i) => i === r.length - 1 ? c : String(c).padEnd(widths[i])).join('  '));
 console.log(`longest ${longest.toFixed(1)} sim min (cap ${CAP_MIN}); mean ${(usSum / frameSum).toFixed(1)} us per Missions.update over ${frameSum} updates`);
-console.log(ok ? 'mission bot: PASS' : 'mission bot: FAIL');
+console.log(ok ? 'missions test: PASS' : 'missions test: FAIL');
 process.exitCode = ok ? 0 : 1;

@@ -582,14 +582,9 @@ renderer.shadowMap.enabled = true;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(50, 1, 1, 2500);
 // world.js owns the look: sky, sun, haze, ground, road, yards, scenery, tone mapping and the shared PBR materials.
 // ---- World wiring: the real-scale map, streamed around the camera ----
-// Missions step against Missions.world(MAP). The parked Semis world.js draws join its collision boxes here, once, before
-// the first step, because sim.js caches its spatial grid per world object.
+// Missions step against Missions.world(MAP), which already holds the parked Semis world.js draws.
 const MAP = globalThis.GameMap, SPAWN = MAP.slots.find(sl => sl.id === 'validation-start');
 const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow }, MAP, [SPAWN.x, SPAWN.y]);
-Missions.world(MAP).boxes.push(...world.obstacles.map(o => {
-  const c = Math.cos(o.heading), n = Math.sin(o.heading), h = o.width / 2;
-  return [[o.front, h], [-o.rear, h], [-o.rear, -h], [o.front, -h]].map(([a, b]) => [o.x + a * c - b * n, o.y + a * n + b * c]);
-}));
 cam.far = world.far;
 Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
 // ---- End world wiring ----

@@ -166,10 +166,41 @@
       if (f.kind === 'bumps') w.bumps.push(f);
       else f.pts.forEach(([x, y], i) => w.barrels.push({ id: `${f.id}:${i}`, x, y, r: f.r }));
     }
+    w.parked = parkedSemis(map);   // world.js draws these; they collide like buildings
+    for (const o of w.parked) {
+      const c = Math.cos(o.heading), n = Math.sin(o.heading), h = o.width / 2;
+      w.boxes.push([[o.front, h], [-o.rear, h], [-o.rear, -h], [o.front, -h]].map(([a, b]) => [o.x + a * c - b * n, o.y + a * n + b * c]));
+    }
     w.elevation = (x, y) => Sim.elevation(w, x, y);
     w.surface = (x, y) => Sim.surface(w, x, y);
     w.roadAt = (x, y) => Sim.roadAt(w, x, y);
     return w;
+  }
+
+  // New Semis parked either side of each outbound park slot, 4.2 m apart, inside the outbound area. They live in the
+  // collision world, not only in the renderer, so Node checks drive the same yard the player sees. None stands
+  // close to a slot: missions start and park in every slot, and the mission bot hit neighbours at 4.2, 8.4 and
+  // 12.6 m on the turn out. Rigs leave the row to their right, towards the yard exit, so that side needs the wider berth.
+  function parkedSemis(map) {
+    const site = (map.sites || []).find(s => s.id === 'outbound'), out = [];
+    if (!site || !site.area) return out;
+    const inside = (x, y) => {
+      let k = false;
+      for (let i = 0, j = site.area.length - 1; i < site.area.length; j = i++) {
+        const [xi, yi] = site.area[i], [xj, yj] = site.area[j];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) k = !k;
+      }
+      return k;
+    };
+    const parks = map.slots.filter(s => s.kind === 'park' && inside(s.x, s.y));
+    for (const sl of parks) for (let k = -3; k <= 3; k++) {
+      const x = sl.x + Math.sin(sl.heading) * k * 4.2, y = sl.y - Math.cos(sl.heading) * k * 4.2;
+      if (!k || !inside(x, y)) continue;
+      const berth = o => Math.hypot(o.x - x, o.y - y) < ((x - o.x) * -Math.sin(o.heading) + (y - o.y) * Math.cos(o.heading) > 0 ? 17 : 12);
+      if (parks.some(berth) || out.some(o => Math.hypot(o.x - x, o.y - y) < 4)) continue;
+      out.push({ x, y, heading: sl.heading, front: P.tractorFront, rear: P.tractorLength - P.tractorFront, width: P.width });
+    }
+    return out;
   }
 
   // Normalizes a map or course feature: bumps {id, kind, x, y, heading, length, width, count}, barrels

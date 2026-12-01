@@ -845,18 +845,9 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
     }
   }
 
-  // Outbound rows: new Semis parked either side of each outbound slot, 4.2 m apart, inside the outbound area.
-  const obstacles = [];
-  {
-    const site = MAP.sites.find(s => s.id === 'outbound'), parks = MAP.slots.filter(s => s.kind === 'park' && site?.area && polyDistance(site.area, s.x, s.y) === 0);
-    for (const sl of parks) for (let k = -3; k <= 3; k++) {
-      const [lx, ly] = left(sl.heading), x = sl.x + lx * k * 4.2, y = sl.y + ly * k * 4.2;
-      if (!k || polyDistance(site.area, x, y) > 0) continue;
-      if (parks.some(o => Math.hypot(o.x - x, o.y - y) < 4) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < 4)) continue;
-      obstacles.push({ x, y, heading: sl.heading, front: P.tractorFront, rear: P.tractorLength - P.tractorFront, width: P.width });
-    }
-    for (const o of obstacles) parkedSemi(o.x, o.y, o.heading);
-  }
+  // Outbound rows: the parked Semis missions.js places in the collision world.
+  const obstacles = globalThis.Missions.world(MAP).parked;
+  for (const o of obstacles) parkedSemi(o.x, o.y, o.heading);
   // A new tractor like the player's (index.html), rear axle at (x, y): chassis, cab profile, glass and six wheels.
   function parkedSemi(x, y, heading) {
     const e = heightAt(x, y), c = Math.cos(heading), s = Math.sin(heading), W = P.width / 2, F = P.tractorFront;

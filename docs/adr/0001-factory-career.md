@@ -47,7 +47,7 @@ Most missions unlock in order. Each has a par time, pay, and a star rating built
 | 8 | Live unload | Gate check-in at the Waltham Way warehouse, back into door 3, live unload, sign, depart | 11.4 min | 12:50 |
 | 9 | The long haul | Full load over the USA Parkway weighbridge, then to Clark Ridge door 3 and unload | 17.2 min | 19:20 |
 
-Bot time is `node tools/mission-bot.mjs`: a scripted driver at posted limits plus 7 mph, routed one-way-correct over the real roads, with every manoeuvre driven in the sim. Par is that time plus about 12%, rounded up to 10 s; `estMin` is par in whole minutes. The cap is 20 sim minutes for the longest mission. Re-measure and reset par whenever the map, the routes or a mission's steps change. The full summit run (21.7 min) exceeds the cap and stays out of v1.
+Bot time is `node tests/missions.test.js`: a scripted driver at posted limits plus 7 mph, routed one-way-correct over the real roads, with every manoeuvre driven in the sim. Par is that time plus about 12%, rounded up to 10 s; `estMin` is par in whole minutes. The cap is 20 sim minutes for the longest mission. Re-measure and reset par whenever the map, the routes or a mission's steps change. The full summit run (21.7 min) exceeds the cap and stays out of v1.
 
 Loading and unloading change the trailer's cargo mass. The truck then really drives heavier or lighter.
 
