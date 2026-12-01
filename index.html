@@ -12,7 +12,7 @@
 <link rel="icon" href="icon.png">
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
 <link rel="modulepreload" href="vendor/three/three.core.min.js">
-<title>Tesla Semi Sim</title>
+<title>Semi Sim</title>
 <script>
 // Offline install. Only from a web host: service workers do not run from file:.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)))
@@ -251,6 +251,19 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   @media (prefers-reduced-motion: reduce) {
     .hud *, .ui-screen *, .ui-screen { animation: none !important; transition: none !important; }
   }
+  .ui-foot { margin: 0; padding: 4px 12px 10px; font-size: 12px; color: var(--ui-ink3); }
+  .ui-link { min-height: 44px; padding: 0 6px; background: none; color: var(--ui-ink2); font-size: 12px; text-decoration: underline; touch-action: manipulation; }
+  .ui-credits { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 16px;
+    background: var(--ui-s1); color: inherit; display: none; flex-direction: column; overflow: hidden; }
+  .ui-credits[open] { display: flex; }
+  .ui-credits::backdrop { background: rgba(8, 10, 13, .6); }
+  .ui-credits-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px 8px; }
+  .ui-credits-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 20px; font-size: 14px; line-height: 1.4; color: var(--ui-ink2); }
+  .ui-credits-body h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; color: inherit; }
+  .ui-credits-body p { margin: 4px 0; }
+  .ui-credits-body table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ui-credits-body :is(td, th) { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; }
+  .ui-credits-body th { font-weight: 600; color: var(--ui-ink3); }
   /* ===== end career UI ===== */
 
   body[data-view="cab"] .ui-speed { display: none; }
@@ -322,6 +335,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
     <div class="ui-list" id="missionList" role="listbox" aria-label="Missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
     <p class="ui-tip keys">WASD or arrows to drive, R gear, C camera, P pause, M sound</p>
     <p class="ui-tip home">Add to Home Screen to play fullscreen</p>
+    <p class="ui-foot">Fan-made. Not affiliated with or endorsed by Tesla, Inc. <button class="ui-link" id="creditsOpen" type="button">Credits</button></p>
   </div>
   <div class="ui-brief" id="brief">
     <div class="ui-eyebrow"><span id="briefEyebrow"></span></div>
@@ -366,9 +380,42 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
     </div>
   </div>
 </section>
+<dialog class="ui-credits" id="credits" aria-labelledby="creditsTitle">
+  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="creditsTitle">Credits</h2><button class="ui-secondary" id="creditsClose" type="button">Close</button></div>
+  <div class="ui-credits-body">
+    <p>Fan-made. Not affiliated with or endorsed by Tesla, Inc.</p>
+    <h3>Map and elevation</h3>
+    <p>Roads, buildings and places © OpenStreetMap contributors, Open Database Licence (ODbL 1.0). Elevation: USGS data (public domain) via Mapzen Terrarium tiles.</p>
+    <h3>Software</h3>
+    <p>Three.js © 2010-2025 three.js authors, MIT licence.</p>
+    <h3>Sound</h3>
+    <p>Recordings from Freesound, trimmed, mixed to mono and normalised. Motor sounds are synthesized.</p>
+    <table><thead><tr><th>File</th><th>Author</th><th>Licence</th></tr></thead><tbody>
+        <tr><td>int_road_50kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
+        <tr><td>int_road_90kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
+        <tr><td>int_road_coarse.m4a</td><td>laughatlantic</td><td>CC0</td></tr>
+        <tr><td>ext_truck_roadside.m4a</td><td>cognito perceptu</td><td>CC0</td></tr>
+        <tr><td>ext_truck_passby.m4a</td><td>Profispiesser</td><td>CC0</td></tr>
+        <tr><td>ext_joint_thump.m4a</td><td>blaukreuz</td><td>CC0</td></tr>
+        <tr><td>ext_gravel.m4a</td><td>OBXJohn</td><td>CC0</td></tr>
+        <tr><td>int_gravel.m4a</td><td>kyles</td><td>CC0</td></tr>
+        <tr><td>int_wind.m4a</td><td>FunWithSound</td><td>CC0</td></tr>
+        <tr><td>ext_wind.m4a</td><td>felix.blume</td><td>CC0</td></tr>
+        <tr><td>air_brake_release.m4a</td><td>chripei</td><td>CC0</td></tr>
+        <tr><td>air_parkbrake_set.m4a</td><td>rabbydaw</td><td>CC0</td></tr>
+        <tr><td>air_compressor_cycle.m4a</td><td>lmbubec</td><td>CC0</td></tr>
+        <tr><td>mech_coupling_clunk.m4a</td><td>goose278</td><td>CC0</td></tr>
+        <tr><td>mech_dock_thud.m4a</td><td>DDT197</td><td>CC0</td></tr>
+        <tr><td>mech_bump_thump_int.m4a</td><td>kyles</td><td>CC0</td></tr>
+    </tbody></table>
+    <p>klankbeeld's recordings are CC BY 4.0 and were changed as above.</p>
+    <h3>Inspiration</h3>
+    <p>Zanegler's validation pass video; MotorTrend, TFLEV, Tesla Owners Silicon Valley and Kyle Conner for the cab, the yard and the desert. Reference only: none of their footage or sound ships.</p>
+  </div>
+</dialog>
 <!-- ===== end career UI markup ===== -->
 
-<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title">Rotate your phone</h2><p class="ui-sheet-text">Tesla Semi Sim plays in landscape.</p></div></div>
+<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title">Rotate your phone</h2><p class="ui-sheet-text">Semi Sim plays in landscape.</p></div></div>
 
 <script src="map.js"></script>
 <script src="sim.js"></script>
@@ -511,6 +558,8 @@ const ui = createUI({
     else if (beat === 'reward') navigator.vibrate?.(20);
   },
 });
+$('creditsOpen').addEventListener('click', () => $('credits').showModal());
+$('creditsClose').addEventListener('click', () => $('credits').close());
 // ---------- end career UI wiring ----------
 
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
@@ -758,7 +807,7 @@ resize();
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
   lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch },
-  ui: { get: () => ui } });
+  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt } });
 // Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
 // so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
 await renderer.compileAsync(scene, cam);

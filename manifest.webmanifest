@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Tesla Semi Sim",
+  "name": "Semi Sim",
   "short_name": "Semi Sim",
-  "description": "A fan-made Tesla Semi delivery game. Couple a trailer, manage speed and battery on the climb, and back into the dock. Not affiliated with or endorsed by Tesla, Inc.",
+  "description": "A fan-made electric semi delivery game. Couple a trailer, manage speed and battery on the climb, and back into the dock. Not affiliated with or endorsed by Tesla, Inc.",
   "lang": "en-US",
   "dir": "ltr",
   "start_url": "./",

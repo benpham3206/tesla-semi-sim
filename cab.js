@@ -3,7 +3,7 @@
 // The eye sits 0.5 m behind the front axle on the centreline, 2.6 m above the road (research: dynamics-params.md).
 // No brand text or logos anywhere: the real wheel's badge is deliberately left off.
 //
-// buildCab(T, { params, map }) -> { group, mirrors, wheel(angle), eye, update(s, dt, nav) }
+// buildCab(T, { params, map }) -> { group, mirrors, screens, spin, wheel(angle), eye, update(s, dt, nav) }
 //   group   interior meshes, add to the tractor body and show only in the cab view (3 draws)
 //   mirrors exterior mirror heads, always visible (1 draw)
 //   nav     { route: [[x,y],...] | null, target: [x,y] | null, dest: string } read at <= 15 Hz
@@ -74,22 +74,23 @@ export function buildCab(T, { params: P, map }) {
   // Screens: near-4:3, about 16 in, on short pods either side of the wheel, toed in to the eye.
   const SW = 0.36, SH = SW * H / W, up = new T.Vector3(0, 1, 0);
   const screens = [-1, 1].map(side => {
-    const pos = new T.Vector3(5.3, 2.44, side * 0.5);
+    const pos = new T.Vector3(5.3, 2.54, side * 0.47);   // high enough that phone touch controls never cover a screen
     const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye, pos, up));
     it.boxM(SW + 0.03, SH + 0.03, 0.03, new T.Matrix4().compose(pos.clone().addScaledVector(new T.Vector3(0, 0, -1).applyQuaternion(q), 0.02), q, new T.Vector3(1, 1, 1)), BEZEL);
-    it.box(0.1, 0.34, 0.14, pos.x + 0.06, 2.15, pos.z, '#0b0c0e');
+    it.box(0.1, 0.44, 0.14, pos.x + 0.06, 2.2, pos.z, '#0b0c0e');
     return { pos: pos.addScaledVector(new T.Vector3(0, 0, 1).applyQuaternion(q), 0.001), q };
   });
 
   const group = new T.Group();
   group.add(new T.Mesh(merge(it.parts), matte));
 
+  const screenMeshes = [];
   const screenOf = (i, canvas) => {
     const tex = new T.CanvasTexture(canvas);
     tex.colorSpace = T.SRGBColorSpace; tex.anisotropy = 4;
     const m = new T.Mesh(new T.PlaneGeometry(SW, SH), new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
     m.position.copy(screens[i].pos); m.quaternion.copy(screens[i].q);
-    group.add(m);
+    group.add(m); screenMeshes.push(m);
     return tex;
   };
   const mkCanvas = () => Object.assign(document.createElement('canvas'), { width: W, height: H });
@@ -107,7 +108,7 @@ export function buildCab(T, { params: P, map }) {
   const wheelMesh = new T.Mesh(merge(wheelParts), matte);
   const spin = new T.Group(); spin.add(wheelMesh);
   const mount = new T.Group();
-  mount.position.set(4.97, 2.12, 0);
+  mount.position.set(4.97, 2.2, 0);
   mount.rotation.order = 'ZYX'; mount.rotation.y = -Math.PI / 2; mount.rotation.z = -0.38;   // face the driver, top leaning away
   mount.add(spin); group.add(mount);
 
@@ -259,7 +260,7 @@ export function buildCab(T, { params: P, map }) {
 
   let lastDraw = -1, clock = 0;
   return {
-    group, mirrors, eye,
+    group, mirrors, eye, screens: screenMeshes, spin,   // screens and spin are read by tests/cockpit.test.js
     wheel(angle) { spin.rotation.z = -angle; },
     // Call once per frame while the cab is on screen. nav is read at <= 15 Hz.
     update(s, dt, nav) {

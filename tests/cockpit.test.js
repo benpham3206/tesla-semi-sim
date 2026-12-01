@@ -111,6 +111,21 @@ async function main() {
     const gameUrl = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;
     await call('Page.navigate', { url: gameUrl });
     await until("typeof s !== 'undefined' && s !== null && typeof renderer !== 'undefined'");
+    // The cab screens are WebGL planes: project their corners to CSS pixels.
+    await js(`window.screenRects = () => cabInt.screens.map(m => {
+      const { width: w, height: h } = m.geometry.parameters, V = m.position.constructor;
+      m.updateWorldMatrix(true, false);
+      const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => m.localToWorld(new V(x, y, 0)).project(cam));
+      const xs = pts.map(p => (p.x + 1) / 2 * innerWidth), ys = pts.map(p => (1 - p.y) / 2 * innerHeight);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    })`);
+    await until("ui.screen === 'board' && $('go').getBoundingClientRect().width > 0");
+    const shown = await js("document.body.innerText.split('Fan-made. Not affiliated with or endorsed by Tesla, Inc.').join('')");
+    assert(!/tesla/i.test(shown), 'The game must not show Tesla text beyond the disclaimer.');
+    await js("$('creditsOpen').click()");
+    await until("$('credits').open && /OpenStreetMap/.test($('credits').innerText) && /klankbeeld/.test($('credits').innerText)");
+    await js("$('creditsClose').click()");
+    await until("!$('credits').open");
     await key('keyDown', 'w');
     await key('keyUp', 'w');
     assert(await js('audio.ctx === null'), 'Sound must not initialize before Start shift.');
@@ -128,19 +143,17 @@ async function main() {
     await until('audioRms() > .0005');
     await shot('cockpit-844');
     assert.equal(await js('lastView'), 'Cab', 'A new shift must start in the inside POV.');
-    assert.equal(await js("document.querySelectorAll('#cockpit .cab-screen').length"), 2, 'Cab has two screens.');
-    await until("document.getElementById('cockpit').getBoundingClientRect().height > 0");
+    assert.equal(await js("ui.screen"), 'drive', 'Drive starts the mission.');
+    assert(await js('cabInt.group.visible && cabInt.screens.length === 2'), 'Cab has two screens.');
 
-    const initialWheel = await js("getComputedStyle(document.getElementById('cabWheel')).transform");
+    // A right turn turns the wheel clockwise as the driver sees it: negative about the normal facing the driver.
     await key('keyDown', 'd');
-    await until('input.steer > 0.15');
-    assert.notEqual(await js("getComputedStyle(document.getElementById('cabWheel')).transform"), initialWheel,
-      'The wheel must respond to steering.');
+    await until('input.steer > 0.15 && cabInt.spin.rotation.z < -0.05');
     await key('keyUp', 'd');
     await key('keyDown', 'w');
     await until('s.v > 4 && s.power > 0');
     await key('keyUp', 'w');
-    await until("s.power < -1000 && !$('regen').hidden");
+    await until('s.power < -1000');
     await shot('regen-844');
     await key('keyDown', 's');
     await until('Math.abs(s.v) < 0.05');
@@ -166,8 +179,7 @@ async function main() {
 
     await js("document.getElementById('gear').click()");
     await until("s.gear < 0 && lastView === 'Top'");
-    assert.equal(await js("getComputedStyle(document.getElementById('cockpit')).display"), 'none',
-      'The cab must not cover the reverse docking view.');
+    assert(await js('!cabInt.group.visible'), 'The cab must not cover the reverse docking view.');
     await shot('reverse-top');
     await js("document.getElementById('gear').click()");
     await until("s.gear > 0 && lastView === 'Cab'");
@@ -180,6 +192,11 @@ async function main() {
     assert(await js("keys.has('w')"), 'A focused camera button must not block driving keys.');
     await key('keyUp', 'w');
     await js('document.activeElement.blur()');
+    await key('keyDown', 'p');
+    await key('keyUp', 'p');
+    await until("ui.screen === 'pause' && !running");
+    await js("$('resume').click()");
+    await until("ui.screen === 'drive' && running && lastView === 'Cab'");
 
     const pads = await js(`['steer', 'accel'].map((id, i) => {
       const r = document.getElementById(id).getBoundingClientRect();
@@ -207,22 +224,17 @@ async function main() {
     for (const [width, height] of [[667, 375], [780, 360], [915, 412], [1024, 768], [1180, 820], [1440, 900]]) {
       await size(width, height);
       await delay(160);
-      const fits = await js(`Array.from(document.querySelectorAll('#cockpit .cab-screen, #steer, #brake, #accel, #gear')).every(el => {
-        const r = el.getBoundingClientRect();
-        return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.top >= -1 &&
-          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
-      })`);
+      const fits = await js(`[...screenRects(), ...['steer', 'brake', 'accel', 'gear'].map(id => $(id).getBoundingClientRect())].every(r =>
+        r.right - r.left >= 44 && r.bottom - r.top >= 44 && r.left >= -1 && r.top >= -1 &&
+          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1)`);
       assert(fits, `Screens and controls must fit at ${width}×${height}.`);
-      const separate = await js(`Array.from(document.querySelectorAll('#cockpit .cab-screen')).every(screen => {
-        const a = screen.getBoundingClientRect();
+      const separate = await js(`screenRects().every(a => {
         return ['steer', 'brake', 'accel', 'gear'].every(id => {
           const b = document.getElementById(id).getBoundingClientRect();
           return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
         });
       })`);
       assert(separate, `Touch controls must not cover an instrument screen at ${width}×${height}.`);
-      assert(await js("document.getElementById('mapInfo').scrollWidth <= document.getElementById('mapInfo').clientWidth"),
-        `Navigation text must fit at ${width}×${height}.`);
       await shot(`cockpit-${width}`);
     }
     await size(844, 390);
@@ -244,7 +256,7 @@ async function main() {
     assert.deepEqual(errors, [], 'The browser must not throw.');
     assert(!network.some(url => /^https?:/.test(url) && new URL(url).origin !== new URL(gameUrl).origin),
       'The game must not load external resources.');
-    console.log('PASS: inside POV, lift-off regen, sound activation/mute/recovery, driving, reverse, two-thumb input, phone/tablet layouts, portrait pause/input release, no external assets.');
+    console.log('PASS: career board, credits, no Tesla text, inside POV, WebGL cab screens and wheel sign, pause, lift-off regen, sound activation/mute/recovery, driving, reverse, two-thumb input, phone/tablet layouts, portrait pause/input release, no external assets.');
     console.log(`Screenshots: ${output}`);
   } finally {
     socket?.close();

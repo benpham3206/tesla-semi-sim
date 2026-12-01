@@ -58,9 +58,10 @@ Work paused at the owner's request. Everything finished is on `claude/tender-gau
 | --- | --- |
 | `make verify check test` | Pass |
 | `node tests/sim.test.js` | Pass: 0–60 mph in 21.1 s; 1.70 kWh/mi; loaded 50–0 mph in 55 m |
-| `node tests/cockpit.test.js` | Pass at d956e40 (58 s under software rendering) |
+| `node tests/cockpit.test.js` | Pass after integration of world, cab, audio, career UI and offline/CSP, with the logic branch's `missions.js` and `sim.js` served alongside (not yet merged) |
+| `tools/perf-probe.mjs` (built `dist/`) | Worst 48 draws, 107k triangles across 4 profiles and 3 views; budgets 120 and 250k |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
-| Offline install and CSP | Built `dist/` served locally with the `vercel.json` headers in headless Chrome; server stopped and network offline, then reload | Zero CSP violations; an injected inline script is blocked; all shipped files precached; offline reload plays; manifest has no errors or installability errors; `node tests/cockpit.test.js` passes against source and against `dist/`. Not yet checked on iOS Safari |
+| Offline install and CSP | Built `dist/` with the `vercel.json` headers: `node tests/cockpit.test.js` passes under the CSP (integration, with logic-branch `missions.js`/`sim.js` served alongside). Offline reload not re-checked after integration; not checked on iOS Safari |
 | Real devices | Not yet checked |
 
 ## References
