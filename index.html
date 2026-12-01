@@ -242,6 +242,7 @@
 
 <div class="overlay" id="rotate"><div class="sheet"><h1>Rotate your phone</h1><p>Tesla Semi Sim plays in landscape.</p></div></div>
 
+<script src="map.js"></script>
 <script src="sim.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
@@ -516,7 +517,17 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
 renderer.shadowMap.enabled = true;
 const scene = new T.Scene(), cam = new T.PerspectiveCamera(50, 1, 1, 2500);
 // world.js owns the look: sky, sun, haze, ground, road, yards, scenery, tone mapping and the shared PBR materials.
-const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow });
+// ---- World wiring: the real-scale map, streamed around the camera ----
+// Until missions.js lands, a free drive starts at the validation-course spawn with the trailer at Semi Factory door 1,
+// stepping against a stand-in world from map.js (its roads and bounds; no building collisions, flat physics).
+const MAP = globalThis.GameMap, SPAWN = MAP.slots.find(sl => sl.id === 'validation-start'), DOOR = MAP.docks.find(d => d.id === 'semi-factory-1');
+const ROAM = { ...WORLD, bounds: MAP.bounds, roads: MAP.roads, paved: [], boxes: [], climb: null };
+const ROAM_START = { x: SPAWN.x, y: SPAWN.y, th: SPAWN.heading, psi: SPAWN.heading, kpsi: DOOR.heading,
+  kx: DOOR.x + Math.cos(DOOR.heading) * (PARAMS.trailerLength - PARAMS.kingpinToFront), ky: DOOR.y + Math.sin(DOOR.heading) * (PARAMS.trailerLength - PARAMS.kingpinToFront) };
+const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow }, MAP, [SPAWN.x, SPAWN.y]);
+cam.far = world.far;
+Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
+// ---- End world wiring ----
 
 function resize() {   // keeps the pixel ratio adaptive resolution settled on, rather than snapping back to the cap
   renderer.setSize(innerWidth, innerHeight, false);
@@ -525,7 +536,7 @@ function resize() {   // keeps the pixel ratio adaptive resolution settled on, r
 addEventListener('resize', resize);
 
 const mat = (color, o) => new T.MeshStandardMaterial({ color, roughness: 0.5, ...o });
-const elev = (x, y) => Sim.elevation(WORLD, x, y);
+const elev = world.heightAt;
 const { trim: DARK, glass: GLASS, paint: WHITE } = world.materials;
 const lamp = mat('#5a0d10', { emissive: '#ff2a2a' });
 
@@ -710,7 +721,7 @@ function drawLoads() {
 }
 drawLoads();
 function startOrRestart() {
-  s = Sim.createState(load); prev = snap(s); waypoint = 0; camMode = 1; resetInput();
+  s = Sim.createState(load, ROAM_START); prev = snap(s); waypoint = 0; camMode = 1; resetInput();
   $('gear').textContent = $('gearLabel').textContent = 'D'; $('gear').classList.remove('r'); $('gearLabel').classList.remove('r');
   $('start').hidden = $('end').hidden = true; running = true; document.body.classList.add('playing'); audio.unlock();
   if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
@@ -759,11 +770,12 @@ function frame(now) {
   readInput(dt);
   if (running && !portrait.matches) {
     acc += dt;
-    while (acc >= DT) { prev = snap(s); Sim.step(s, input, DT); acc -= DT; }
+    while (acc >= DT) { prev = snap(s); Sim.step(s, input, DT, ROAM); acc -= DT; }
     handleEvents();
   }
   hud();
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
+  world.update(cam.position);   // streams map chunks around the camera
   audio.update(s, input, lastView);
   adaptResolution(dt);
   requestAnimationFrame(frame);
@@ -774,7 +786,7 @@ document.addEventListener('visibilitychange', () => {
   else audio.resume();
 });
 resize();
-s = Sim.createState(load); prev = snap(s);
+s = Sim.createState(load, ROAM_START); prev = snap(s);
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
   lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch } });

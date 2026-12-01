@@ -1,6 +1,7 @@
-// The world's look: sky, sun, haze, desert terrain, road and paint, concrete yards, buildings, fences, parked
-// trailers, scrub and rocks, and the PBR materials the player's rig shares. It is built once from Sim.WORLD, so the
-// world keeps one definition. index.html keeps input, the sim loop, cameras, HUD, audio and the player's rig.
+// The world's look: sky, sun, haze, desert ground, roads and paint, concrete aprons, buildings, docks, chargers, parked
+// trucks, course furniture, rail, river, scrub, rocks and trees, and the PBR materials the player's rig shares. It is
+// built from map.js at real scale and streamed around the camera. index.html keeps input, the sim loop, cameras, HUD,
+// audio and the player's rig.
 // Sim (x, y) maps to Three (x, elevation, y): +x east, +z south, +y up. sim.js is a classic script; it defines Sim.
 import * as T from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
@@ -30,7 +31,7 @@ const SKY_SATURATION = 1.6, SKY_BACKGROUND = 0.4, LIGHT_SATURATION = 0.55;
 const SKY_CUBE = 256, ENV_CUBE = 64;
 const DESERT_ALBEDO = new T.Color(0.36, 0.27, 0.18);   // linear; the ground that warms the underside of everything
 // Haze grows with distance along the view ray: clear around the truck, most of the way to the sky at the skyline.
-const FOG_NEAR = 40, FOG_FAR = 6000;
+const FOG_NEAR = 40, FOG_FAR = 20000;
 
 // Sun shadows cover only the player's rig: a tight box that rides with it keeps them crisp on a 1024 map. Static
 // shapes get exact ground shadows baked into one overlay mesh instead, tinted like sky-lit shade.
@@ -43,10 +44,12 @@ const CENTRE_LINE = 0.075, EDGE_LINE = 0.1, EDGE_INSET = 0.5;   // m half-widths
 const SHOULDER = 1.6;                      // m of gravel beyond the asphalt edge; the sim counts its first metre as road
 const CONCRETE_TILE = 18, SLABS = 4;       // m: 4 x 4 slabs of 4.5 m per texture tile
 const DESERT_TILE = 16;                    // m
-const FLAT_REACH = 25, RELIEF_RAMP = 110;  // m: ground keeps the sim's elevation near roads, yards and structures
-const TERRAIN_STEP = 14, TERRAIN_REACH = 1700, PLAY_MARGIN = 60;
-const BUILDING_HEIGHT = 9, BERM_HEIGHT = 1.6, FENCE_HEIGHT = 2.2, POST_SPACING = 3;
-const VEG_REACH = 260, VEG_CELL = 11, VEG_CHUNK = 420, VEG_CLEAR = 4;
+// The map is streamed in CHUNK-metre squares on a GRID-metre ground mesh (the elevation data is 32 m): those within NEAR chunks of the camera are
+// drawn, those within PREFETCH are built ahead, a few milliseconds a frame, and those past KEEP are freed.
+const CHUNK = 512, GRID = 16, NEAR = 1, PREFETCH = 2, KEEP = 3, JOB_MS = 4;
+const FAR_CELL = 128, FAR_REACH = 7000, VIEW_FAR = 20000;   // m: the coarse ground past the chunks, out to the foothills
+const ROAD_STEP = 3, RIBBON_STRIDE = 3, NOMINAL_HALF = 5.75, LANE = 3.65, LINE = 0.15;   // m; the asphalt texture is painted for NOMINAL_HALF
+const VEG_CELL = 16, VEG_CLEAR = 4;   // m: one scrub, rock or tree candidate per cell, none within VEG_CLEAR of anything built
 
 const PALETTE = {
   wall: '#e9e7e2', roof: '#a9aaa8', skylight: '#d3d8d6', stripe: '#c51f28', plinth: '#8d8b86', door: '#b9bcbf', seal: '#202224',
@@ -125,7 +128,7 @@ function canvasTexture(size, pixels, strokes) {
 // Road surface from the centre line out across the gravel shoulder (u: 0..half + SHOULDER), ROAD_TILE along:
 // weathered asphalt with exposed aggregate, darker tyre tracks and an oil line in each lane, worn paint, sealed cracks,
 // dust blown onto the edge, then gravel that fades into the desert dirt.
-function asphalt(size, rand, half) {
+function asphalt(size, rand, half, paint = true) {
   const n = size >> 3, mottle = tileNoise(n, 6, 3, rand), wear = tileNoise(n, 12, 2, rand);
   const across = (half + SHOULDER) / size, along = ROAD_TILE / size, laneCentre = (half - EDGE_INSET) / 2, edgeAt = half - EDGE_INSET;
   const track = new Float32Array(size), oil = new Float32Array(size), yellow = new Float32Array(size),
@@ -134,8 +137,8 @@ function asphalt(size, rand, half) {
     const m = (x + 0.5) * across, lane = Math.abs(m - laneCentre);
     track[x] = Math.exp(-(((lane - 0.95) / 0.32) ** 2));        // both wheel paths, 1.9 m apart
     oil[x] = 0.07 * Math.exp(-((lane / 0.4) ** 2));
-    yellow[x] = clamp((CENTRE_LINE - m) / across + 0.5, 0, 1);  // antialiased paint coverage
-    white[x] = clamp((EDGE_LINE - Math.abs(m - edgeAt)) / across + 0.5, 0, 1);
+    yellow[x] = !paint ? 0 : clamp((CENTRE_LINE - m) / across + 0.5, 0, 1);  // antialiased paint coverage
+    white[x] = !paint ? 0 : clamp((EDGE_LINE - Math.abs(m - edgeAt)) / across + 0.5, 0, 1);
     dust[x] = smoothstep(half - 0.45, half, m) * 0.7;
     gravel[x] = clamp((m - half) / across + 0.5, 0, 1);
     dirt[x] = smoothstep(half + SHOULDER - 0.7, half + SHOULDER, m);
@@ -406,52 +409,165 @@ function gridIndex(cols, rows, skip) {
   }
   return idx;
 }
-// Collects transformed parts, then merges them into one draw per material.
-class Parts {
-  constructor() { this.list = []; }
-  add(g, matrix, color) {
-    g.applyMatrix4(matrix);
-    if (color) {
-      const c = new T.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-      g.setAttribute('color', new T.BufferAttribute(a, 3));
-    }
-    this.list.push(g);
-    return g;
+// Triangle (a, b, c) of a vertex list, wound so its face points along the hint (three axes). The generic way to
+// keep winding right for walls, roofs and ground pieces however a polygon was drawn.
+function pushTri(idx, pos, a, b, c, hx, hy, hz) {
+  const ax = pos[a * 3], ay = pos[a * 3 + 1], az = pos[a * 3 + 2];
+  const ux = pos[b * 3] - ax, uy = pos[b * 3 + 1] - ay, uz = pos[b * 3 + 2] - az;
+  const vx = pos[c * 3] - ax, vy = pos[c * 3 + 1] - ay, vz = pos[c * 3 + 2] - az;
+  const d = (uy * vz - uz * vy) * hx + (uz * vx - ux * vz) * hy + (ux * vy - uy * vx) * hz;
+  if (d >= 0) idx.push(a, b, c); else idx.push(a, c, b);
+}
+
+// Vertex-coloured geometry collected from faces, boxes and cylinders, then built as one indexed mesh. Positions are
+// three axes: (sim x, elevation, sim y).
+class Batch {
+  constructor() { this.pos = []; this.col = []; this.uv = []; this.idx = []; }
+  get size() { return this.pos.length / 3; }
+  v(x, e, y, c, u = 0, w = 0) { this.pos.push(x, e, y); this.col.push(c.r, c.g, c.b); this.uv.push(u, w); return this.pos.length / 3 - 1; }
+  // Convex polygon of three-axis points, fan-triangulated, facing the hint.
+  face(pts, c, hx, hy, hz) {
+    const b = this.size;
+    for (const p of pts) this.v(p[0], p[1], p[2], c);
+    for (let i = 1; i < pts.length - 1; i++) pushTri(this.idx, this.pos, b, b + i, b + i + 1, hx, hy, hz);
   }
-  box(w, h, d, x, y, z, color) { return this.add(new T.BoxGeometry(w, h, d), new T.Matrix4().makeTranslation(x, y + h / 2, z), color); }
-  build(material) {
-    const m = new T.Mesh(mergeGeometries(this.list), material);
-    for (const p of this.list) p.dispose();
+  // Box standing on elevation e: `along` metres in the heading's direction, `across` across it, h tall.
+  box(x, y, e, along, across, h, heading, c, top = c) {
+    const fx = Math.cos(heading) / 2, fy = Math.sin(heading) / 2, p = [];
+    for (const [a, s] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) p.push([x + a * along * fx - s * across * fy, y + a * along * fy + s * across * fx]);
+    this.face(p.map(q => [q[0], e + h, q[1]]), top, 0, 1, 0);
+    for (let i = 0; i < 4; i++) {
+      const q = p[i], r = p[(i + 1) % 4], mx = (q[0] + r[0]) / 2 - x, my = (q[1] + r[1]) / 2 - y;
+      this.face([[q[0], e, q[1]], [r[0], e, r[1]], [r[0], e + h, r[1]], [q[0], e + h, q[1]]], c, mx, 0, my);
+    }
+  }
+  // Closed cylinder from point o (three axes) along unit axis a, n sides.
+  cylinder(ox, oy, oz, ax, ay, az, r, len, n, c, cap = c) {
+    const [px, py, pz] = Math.abs(ay) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let ux = ay * pz - az * py, uy = az * px - ax * pz, uz = ax * py - ay * px;
+    const l = Math.hypot(ux, uy, uz); ux /= l; uy /= l; uz /= l;
+    const wx = ay * uz - az * uy, wy = az * ux - ax * uz, wz = ax * uy - ay * ux, ring = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / n * Math.PI * 2, cs = Math.cos(t) * r, sn = Math.sin(t) * r;
+      ring.push([ux * cs + wx * sn, uy * cs + wy * sn, uz * cs + wz * sn]);
+    }
+    for (let i = 0; i < n; i++) {
+      const p = ring[i], q = ring[(i + 1) % n];
+      this.face([[ox + p[0], oy + p[1], oz + p[2]], [ox + q[0], oy + q[1], oz + q[2]],
+        [ox + q[0] + ax * len, oy + q[1] + ay * len, oz + q[2] + az * len], [ox + p[0] + ax * len, oy + p[1] + ay * len, oz + p[2] + az * len]],
+      c, p[0] + q[0], p[1] + q[1], p[2] + q[2]);
+    }
+    this.face(ring.map(p => [ox + p[0] + ax * len, oy + p[1] + ay * len, oz + p[2] + az * len]), cap, ax, ay, az);
+    this.face(ring.map(p => [ox + p[0], oy + p[1], oz + p[2]]), cap, -ax, -ay, -az);
+  }
+  build(material, normals = true) {
+    if (!this.idx.length) return null;
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new T.Float32BufferAttribute(this.col, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.idx);
+    if (normals) g.computeVertexNormals();
+    const m = new T.Mesh(g, material);
     m.receiveShadow = true;
     return m;
   }
 }
 
+// A merged index split into parts by chunk. exclude(active) leaves out the parts of the chunks drawn in detail, so
+// the coarse far layer never overlaps them. It rewrites one preallocated index, only when the active set changes.
+class Banded {
+  constructor(mesh, groups) {
+    let n = 0;
+    for (const a of groups.values()) n += a.length;
+    const all = new Uint32Array(n), parts = [];
+    let o = 0;
+    for (const [k, a] of groups) { all.set(a, o); parts.push([k, all.subarray(o, o + a.length)]); o += a.length; }
+    this.parts = parts; this.mesh = mesh;
+    this.index = new T.BufferAttribute(all.slice(), 1);
+    mesh.geometry.setIndex(this.index); mesh.geometry.computeVertexNormals();
+  }
+  exclude(active) {
+    const a = this.index.array;
+    let o = 0;
+    for (const [k, p] of this.parts) if (!active.has(k)) { a.set(p, o); o += p.length; }
+    this.mesh.geometry.setDrawRange(0, o); this.index.needsUpdate = true;
+  }
+}
+
+function polyDistance(p, x, y) {   // 0 inside the polygon, else metres to its edge
+  let inside = false, d2 = Infinity;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const xi = p[i][0], yi = p[i][1], xj = p[j][0], yj = p[j][1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    const dx = xj - xi, dy = yj - yi, t = clamp(((x - xi) * dx + (y - yi) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    const ex = x - xi - t * dx, ey = y - yi - t * dy;
+    d2 = Math.min(d2, ex * ex + ey * ey);
+  }
+  return inside ? 0 : Math.sqrt(d2);
+}
+const signedArea = p => p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2;
+
+// Soil patches at 60-300 m: pale caliche, ochre, and darker varnished gravel. Multiplies the desert texture.
+function soil(x, y, out, k) {
+  const pale = smoothstep(0.55, 0.75, fbm(x / 260 + 40, y / 260, 3)), b = fbm(x / 90 - 30, y / 90, 3);
+  const ochre = smoothstep(0.5, 0.72, b) * 0.8, dark = smoothstep(0.45, 0.25, b) * 0.8;
+  out[k] = (1 + 0.14 * pale) * (1 + 0.06 * ochre) * (1 - 0.26 * dark);
+  out[k + 1] = (1 + 0.1 * pale) * (1 - 0.1 * ochre) * (1 - 0.27 * dark);
+  out[k + 2] = (1 + 0.04 * pale) * (1 - 0.25 * ochre) * (1 - 0.28 * dark);
+}
+
 // ---------- World ----------
-// tier: { touch, shadow } from index.html. Returns the shared materials and follow(tractor, trailer), which keeps the
-// sun's shadow box on the player's rig each frame.
-export function buildWorld(scene, renderer, tier) {
+// Real scale, streamed. map.js is the one definition: MAP.heightAt is the ground; roads carry their own z, aprons and
+// buildings a flat z. Around the camera the map is built in CHUNK-metre squares on a GRID-metre ground mesh, each
+// merged into five draws (ground, asphalt, paint, props, shade) and built a few milliseconds per frame. Past them one
+// coarse ground and one road mesh carry the view out to the foothills and a skyline ring. Structures (buildings,
+// docks, chargers, parked trucks, course furniture, rail, river) are few enough to merge once for the whole map.
+// tier: { touch, shadow } from index.html; start: [x, y] whose chunk is built before the first frame. Returns the
+// shared materials, follow(tractor, trailer) for the sun's shadow box, update(cameraPosition) once per frame,
+// heightAt(x, y) for the drivable surface, `far` for the camera's far plane, and `obstacles` (parked trucks).
+export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, start = [0, 0]) {
   const t0 = performance.now();
-  const { WORLD, PARAMS: P } = globalThis.Sim, elev = (x, y) => Sim.elevation(WORLD, x, y);
-  const rand = xorshift(20260528);
+  const P = globalThis.Sim.PARAMS;
   const texSize = tier.touch ? 512 : 1024, anisotropy = Math.min(tier.touch ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
 
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.type = tier.touch ? T.PCFShadowMap : T.PCFSoftShadowMap;
 
-  // Textures first: they are most of the boot's CPU cost.
-  const road = WORLD.roads[0], roadHalf = road.width / 2;
-  const tex = canvas => {
+  // Textures are most of the boot's CPU cost, so the first frames use flat stand-ins of the same average colour and
+  // the real ones are painted in idle time after the first frame. Swapping one map for another keeps the shader.
+  const texture = canvas => {
     const t = new T.CanvasTexture(canvas);
     t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = anisotropy; t.colorSpace = T.SRGBColorSpace;
     return t;
   };
-  const asphaltTex = tex(asphalt(texSize, rand, roadHalf)), concreteTex = tex(concrete(texSize, rand)), desertTex = tex(desert(texSize, rand));
+  const flat = colour => { const c = document.createElement('canvas'); c.width = c.height = 4; const x = c.getContext('2d'); x.fillStyle = colour; x.fillRect(0, 0, 4, 4); return texture(c); };
+  const rand = xorshift(20260528);
+  const terrainMat = new T.MeshStandardMaterial({ map: flat('#a68d6e'), vertexColors: true, roughness: 0.96 });
+  const roadMat = new T.MeshStandardMaterial({ map: flat('#4b4945'), vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const concreteMat = new T.MeshStandardMaterial({ map: flat('#a6a199'), vertexColors: true, roughness: 0.84, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const pending = [
+    [[roadMat], () => asphalt(texSize, rand, NOMINAL_HALF, false)],
+    [[concreteMat], () => concrete(texSize, rand)],
+    [[terrainMat], () => desert(texSize, rand)],
+  ];
+  const idle = globalThis.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 400 }) : f => setTimeout(f, 40);
+  function paintNext() {
+    const job = pending.shift();
+    if (!job) return;
+    const t = performance.now(), tex = texture(job[1]()), old = job[0][0].map;
+    for (const m of job[0]) m.map = tex;
+    renderer.initTexture(tex); old.dispose();
+    performance.measure('world:texture', { start: t, detail: { size: texSize } });
+    idle(paintNext);
+  }
   const blobTex = blob();
-  // Boot cost, as User Timing entries ('world:*'): performance.getEntriesByType('measure') reads them; nothing is shown.
-  performance.measure('world:textures', { start: t0, detail: { size: texSize, anisotropy } });
+  const markMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const propMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  const waterMat = new T.MeshStandardMaterial({ color: '#34504f', roughness: 0.12, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const shadeMat = new T.MeshBasicMaterial({ color: SHADE_TINT, alphaMap: blobTex, transparent: true, opacity: SHADE_OPACITY,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
 
   const t1 = performance.now();
   bakeSky(scene, renderer);
@@ -465,332 +581,359 @@ export function buildWorld(scene, renderer, tier) {
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
 
-  // ---- Clearance: metres from (x, y) to the nearest road edge, yard or structure; 0 on them ----
-  const segs = [], rects = [];
-  for (const r of WORLD.roads) r.pts.forEach((p, i, a) => { if (a[i + 1]) segs.push(p[0], p[1], a[i + 1][0], a[i + 1][1], r.width / 2); });
-  for (const r of [...WORLD.paved, ...WORLD.boxes]) rects.push(r[0][0], r[0][1], r[2][0], r[2][1]);
-  let ex0 = Infinity, ey0 = Infinity, ex1 = -Infinity, ey1 = -Infinity;   // extent of everything drivable or built
-  for (let i = 0; i < rects.length; i += 4) { ex0 = Math.min(ex0, rects[i]); ey0 = Math.min(ey0, rects[i + 1]); ex1 = Math.max(ex1, rects[i + 2]); ey1 = Math.max(ey1, rects[i + 3]); }
-  for (let i = 0; i < segs.length; i += 5) { ex0 = Math.min(ex0, segs[i], segs[i + 2]); ey0 = Math.min(ey0, segs[i + 1], segs[i + 3]); ex1 = Math.max(ex1, segs[i], segs[i + 2]); ey1 = Math.max(ey1, segs[i + 1], segs[i + 3]); }
-  function clearance(x, y, beyond = Infinity) {
-    // Far outside everything, the distance to the extent is enough.
-    const out = Math.sqrt(Math.max(ex0 - x, 0, x - ex1) ** 2 + Math.max(ey0 - y, 0, y - ey1) ** 2);
-    if (out > beyond) return out;
-    let d2 = Infinity;
-    for (let i = 0; i < rects.length; i += 4) {
-      const dx = Math.max(rects[i] - x, 0, x - rects[i + 2]), dy = Math.max(rects[i + 1] - y, 0, y - rects[i + 3]);
-      d2 = Math.min(d2, dx * dx + dy * dy);
-    }
-    let d = Math.sqrt(d2);
-    for (let i = 0; i < segs.length; i += 5) {
-      const x0 = segs[i], y0 = segs[i + 1], dx = segs[i + 2] - x0, dy = segs[i + 3] - y0;
-      const t = clamp(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy), 0, 1), px = x - x0 - t * dx, py = y - y0 - t * dy;
-      d = Math.min(d, Math.sqrt(px * px + py * py) - segs[i + 4]);
-    }
-    return Math.max(0, d);
-  }
+  const [bx0, by0, bx1, by1] = MAP.bounds;
+  const NCX = Math.ceil((bx1 - bx0) / CHUNK), NCY = Math.ceil((by1 - by0) / CHUNK);
+  const chunkOf = (x, y) => {
+    const i = Math.floor((x - bx0) / CHUNK), j = Math.floor((y - by0) / CHUNK);
+    return i < 0 || j < 0 || i >= NCX || j >= NCY ? -1 : j * NCX + i;
+  };
+  const C = hex => new T.Color(hex);
+  const COL = {
+    wall: C(PALETTE.wall), roof: C(PALETTE.roof), stripe: C(PALETTE.stripe), plinth: C(PALETTE.plinth), door: C(PALETTE.door),
+    seal: C(PALETTE.seal), post: C(PALETTE.post), white: C('#dcdad2'), yellow: C('#d8a93c'), black: C('#1d1e20'), orange: C('#e0571b'),
+    steel: C('#55585b'), rail: C('#3c3631'), ballast: C('#8a8278'), trim: C('#1b1e22'), panel: C('#c7c2b6'), dark: C('#2b2d30'),
+  };
 
-  // ---- Terrain: the sim's grade near anything drivable, rolling desert beyond, foothills past the bounds ----
-  const [bx0, by0, bx1, by1] = WORLD.bounds;
-  function axis(lo, hi, breaks) {
-    const a = [];
-    for (let v = lo - PLAY_MARGIN; v <= hi + PLAY_MARGIN; v += TERRAIN_STEP) a.push(v);
-    for (let s = TERRAIN_STEP, v = a[0]; v > lo - TERRAIN_REACH; s *= 1.16) a.unshift(v -= s);
-    for (let s = TERRAIN_STEP, v = a.at(-1); v < hi + TERRAIN_REACH; s *= 1.16) a.push(v += s);
-    // Exact lines at the grade breaks, so the ground bends where the road does.
-    return [...new Set([...a, ...breaks])].sort((p, q) => p - q);
+  // ---- Grading: the ground meets every road, apron, building, the railway and the river ----
+  // Each is a constraint with a flat reach and a blend beyond it, applied in priority order (river, buildings, rail,
+  // aprons, roads), so the last and most important one wins where they meet. A 64 m grid indexes them.
+  const CELL = 64, cells = new Map(), cellKey = (x, y) => (Math.floor((x - bx0) / CELL) + 512) * 4096 + Math.floor((y - by0) / CELL) + 512;
+  function constrain(c, x0, y0, x1, y1) {
+    const r = c.flat + c.blend;
+    for (let x = x0 - r; x < x1 + r + CELL; x += CELL) for (let y = y0 - r; y < y1 + r + CELL; y += CELL) {
+      const k = cellKey(Math.min(x, x1 + r), Math.min(y, y1 + r));
+      if (!cells.has(k)) cells.set(k, []);
+      const list = cells.get(k); if (list.at(-1) !== c) list.push(c);
+    }
   }
-  const xs = axis(bx0, bx1, []), ys = axis(by0, by1, WORLD.climb ? [WORLD.climb.y0, WORLD.climb.y1] : []);
-  const heights = new Float32Array(xs.length * ys.length);
-  const terrainMat = new T.MeshStandardMaterial({ map: desertTex, vertexColors: true, roughness: 0.96 });
-  {
-    const count = xs.length * ys.length, pos = new Float32Array(count * 3), uv = new Float32Array(count * 2), color = new Float32Array(count * 3);
-    const ramp = FLAT_REACH + RELIEF_RAMP;
-    for (let j = 0, k = 0; j < ys.length; j++) {
-      for (let i = 0; i < xs.length; i++, k++) {
-        const x = xs[i], y = ys[j];
-        const outside = Math.sqrt(Math.max(bx0 - x, 0, x - bx1) ** 2 + Math.max(by0 - y, 0, y - by1) ** 2);
-        const amp = 3 + 70 * smoothstep(80, 1100, outside);
-        const h = elev(x, y) + amp * (fbm(x / 420, y / 420, 4) * 2 - 0.75) * smoothstep(FLAT_REACH, ramp, clearance(x, y, ramp));
-        heights[k] = h; pos.set([x, h, y], k * 3); uv.set([x / DESERT_TILE, y / DESERT_TILE], k * 2);
-        // Soil patches at 60-300 m: pale caliche, ochre, and darker varnished gravel.
-        const pale = smoothstep(0.55, 0.75, fbm(x / 260 + 40, y / 260, 3)), b = fbm(x / 90 - 30, y / 90, 3);
-        const ochre = smoothstep(0.5, 0.72, b) * 0.8, dark = smoothstep(0.45, 0.25, b) * 0.8;
-        color.set([(1 + 0.14 * pale) * (1 + 0.06 * ochre) * (1 - 0.26 * dark), (1 + 0.1 * pale) * (1 - 0.1 * ochre) * (1 - 0.27 * dark),
-          (1 + 0.04 * pale) * (1 - 0.25 * ochre) * (1 - 0.28 * dark)], k * 3);
+  function segment(p, q, zp, zq, o) {
+    const c = { x0: p[0], y0: p[1], z0: zp, dx: q[0] - p[0], dy: q[1] - p[1], dz: zq - zp, poly: null, ...o };
+    c.len2 = c.dx * c.dx + c.dy * c.dy || 1;
+    constrain(c, Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1]));
+  }
+  function area(poly, z, o) {
+    const c = { poly, z, ...o };
+    constrain(c, Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1])));
+  }
+  // The river runs downhill: its level is the running minimum of the ground along it, in whichever direction keeps
+  // it closer to the ground.
+  const riverZ = (() => {
+    const h = MAP.river.map(p => MAP.heightAt(p[0], p[1])), down = h.slice(), up = h.slice();
+    for (let i = 1; i < h.length; i++) down[i] = Math.min(down[i - 1], h[i]);
+    for (let i = h.length - 2; i >= 0; i--) up[i] = Math.min(up[i + 1], h[i]);
+    const sum = a => a.reduce((s, v) => s + v, 0);
+    return sum(down) > sum(up) ? down : up;
+  })();
+  const railZ = MAP.railway.map(p => MAP.heightAt(p[0], p[1]));
+  const NONE = { lift: NaN, river: false };
+  MAP.river.forEach((p, i, a) => { if (a[i + 1]) segment(p, a[i + 1], riverZ[i], riverZ[i + 1], { ...NONE, river: true, flat: 6, blend: 16, sink: -1.6, edge: 0 }); });
+  for (const b of MAP.buildings) area(b.poly, b.z, { ...NONE, flat: 8, blend: 18, sink: -0.1, edge: 0 });
+  MAP.railway.forEach((p, i, a) => { if (a[i + 1]) segment(p, a[i + 1], railZ[i], railZ[i + 1], { ...NONE, flat: 3.5, blend: 16, sink: -0.1, edge: 2.5 }); });
+  for (const p of MAP.paved) area(p.poly, p.z, { lift: 0.03, river: false, flat: 8, blend: 24, sink: -0.06, edge: 0 });
+  const classes = MAP.roads.map(roadClass);
+  MAP.roads.forEach((r, ri) => r.pts.forEach((p, i, a) => {
+    if (a[i + 1]) segment(p, a[i + 1], p[2], a[i + 1][2], { lift: classes[ri].bias, river: false, flat: r.width / 2 + SHOULDER + 10, blend: 30, sink: -0.12, edge: r.width / 2 + 1 });
+  }));
+
+  // Ground height (graded), the drivable surface, clearance to anything built or drivable, and distance to the river
+  // centre line at (x, y). Allocation-free: the rig calls it every frame through heightAt.
+  const G = { h: 0, surf: 0, clear: 0, river: 0 };
+  function sample(x, y) {
+    const raw = MAP.heightAt(x, y);
+    let h = raw, surf = NaN, best = Infinity, clear = Infinity, river = Infinity;
+    const list = cells.get(cellKey(x, y));
+    if (list) for (let n = 0; n < list.length; n++) {
+      const c = list[n];
+      let d, z;
+      if (c.poly) { d = polyDistance(c.poly, x, y); z = c.z; }
+      else {
+        const t = clamp(((x - c.x0) * c.dx + (y - c.y0) * c.dy) / c.len2, 0, 1), ex = x - c.x0 - t * c.dx, ey = y - c.y0 - t * c.dy;
+        d = Math.sqrt(ex * ex + ey * ey); z = c.z0 + c.dz * t;
       }
+      if (c.river) river = Math.min(river, d); else clear = Math.min(clear, d - c.edge);
+      // Where drivable surfaces overlap (junctions, an overpass), the one nearest the natural ground is the one here.
+      if (c.lift === c.lift && d <= c.edge && Math.abs(z - raw) < best) { best = Math.abs(z - raw); surf = z + c.lift; }
+      if (d < c.flat + c.blend) h += (z + c.sink - h) * (d <= c.flat ? 1 : 1 - smoothstep(c.flat, c.flat + c.blend, d));
+    }
+    G.h = h; G.surf = surf === surf ? surf : h; G.clear = clear; G.river = river;
+    return G;
+  }
+  const heightAt = (x, y) => sample(x, y).surf;
+
+  // ---- Roads: resampled every ROAD_STEP metres along each carriageway; quads are filed by chunk ----
+  const roads = MAP.roads.map((r, ri) => {
+    const pts = r.pts, cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const len = cum.at(-1), n = Math.max(2, Math.ceil(len / ROAD_STEP) + 1), x = new Float32Array(n), y = new Float32Array(n), z = new Float32Array(n);
+    for (let k = 0, i = 0; k < n; k++) {
+      const s = Math.min(len, k * ROAD_STEP);
+      while (i < pts.length - 2 && cum[i + 1] < s) i++;
+      const t = (s - cum[i]) / (cum[i + 1] - cum[i] || 1);
+      x[k] = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t; y[k] = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t; z[k] = pts[i][2] + (pts[i + 1][2] - pts[i][2]) * t;
+    }
+    // Left normals, averaged over 18 m so corners round off.
+    const nx = new Float32Array(n), ny = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const a = Math.max(0, k - 3), b = Math.min(n - 1, k + 3), dx = x[b] - x[a], dy = y[b] - y[a], l = Math.hypot(dx, dy) || 1;
+      nx[k] = dy / l; ny[k] = -dx / l;
+    }
+    return { r, cls: classes[ri], lines: roadLines(r, classes[ri]), n, x, y, z, nx, ny, half: r.width / 2 };
+  });
+  const roadQuads = new Map();   // chunk -> [road, k, road, k, ...]
+  const onApron = (x, y) => MAP.paved.some(p => polyDistance(p.poly, x, y) === 0);
+  roads.forEach((rd, ri) => {
+    for (let k = 0; k < rd.n - 1; k++) {
+      const mx = (rd.x[k] + rd.x[k + 1]) / 2, my = (rd.y[k] + rd.y[k + 1]) / 2, key = chunkOf(mx, my);
+      if (key < 0 || rd.cls.yard && onApron(mx, my)) continue;   // yard roads stop at the concrete
+      if (!roadQuads.has(key)) roadQuads.set(key, []);
+      roadQuads.get(key).push(ri, k);
+    }
+  });
+
+  // ---- Far ground: the whole map at FAR_CELL, growing to foothills past its edges; the skyline starts here ----
+  const farTerrain = (() => {
+    const axis = (lo, hi) => {
+      const a = [];
+      for (let v = lo; v <= hi + 0.01; v += FAR_CELL) a.push(v);
+      for (let s = FAR_CELL, v = lo; v > lo - FAR_REACH;) { s *= 1.25; a.unshift(v -= s); }
+      for (let s = FAR_CELL, v = a.at(-1); v < hi + FAR_REACH;) { s *= 1.25; a.push(v += s); }
+      return a;
+    };
+    const xs = axis(bx0, bx1), ys = axis(by0, by1), nx = xs.length, count = nx * ys.length;
+    const pos = new Float32Array(count * 3), uv = new Float32Array(count * 2), color = new Float32Array(count * 3);
+    for (let j = 0, k = 0; j < ys.length; j++) for (let i = 0; i < nx; i++, k++) {
+      const x = xs[i], y = ys[j], out = Math.hypot(Math.max(bx0 - x, 0, x - bx1), Math.max(by0 - y, 0, y - by1));
+      const h = MAP.heightAt(x, y) + 420 * smoothstep(300, 5500, out) * (fbm(x / 1700, y / 1700, 4) * 1.6 - 0.4);
+      pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = y; uv[k * 2] = x / DESERT_TILE; uv[k * 2 + 1] = y / DESERT_TILE;
+      soil(x, y, color, k * 3);
+    }
+    const groups = new Map();
+    for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const key = chunkOf((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2), a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a, c, b, b, c, d);
     }
     const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2));
-    g.setAttribute('color', new T.BufferAttribute(color, 3));
-    g.setIndex(gridIndex(xs.length, ys.length)); g.computeVertexNormals();
-    const ground = new T.Mesh(g, terrainMat);
-    // Drawn after the nearer opaque surfaces, so depth testing skips the ground hidden under roads, yards and the rig.
-    ground.receiveShadow = true; ground.renderOrder = 1;
-    scene.add(ground);
-  }
-  // Ground height exactly as the terrain mesh interpolates it, for anything set on it.
-  const find = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
-  function groundAt(x, y) {
-    const i = find(xs, x), j = find(ys, y), fx = (x - xs[i]) / (xs[i + 1] - xs[i]), fy = (y - ys[j]) / (ys[j + 1] - ys[j]);
-    const n = xs.length, ha = heights[j * n + i], hb = heights[j * n + i + 1], hc = heights[(j + 1) * n + i], hd = heights[(j + 1) * n + i + 1];
-    return fx + fy <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fy : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fy);
-  }
-
-  // ---- Road: centreline every 2 m so it hugs the grade breaks; normals averaged over 32 m to round the corners ----
-  const path = [];
-  road.pts.forEach((p, i, a) => {
-    const q = a[i + 1]; if (!q) return;
-    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    for (let d = 0; d < len; d += 2) path.push([p[0] + (q[0] - p[0]) * d / len, p[1] + (q[1] - p[1]) * d / len]);
-  });
-  path.push([...road.pts.at(-1)]);
-  path.forEach((p, i, a) => {
-    const [ax, ay] = a[Math.max(0, i - 8)], [qx, qy] = a[Math.min(a.length - 1, i + 8)], l = Math.hypot(qx - ax, qy - ay);
-    p.push((qy - ay) / l, (ax - qx) / l);
-  });
-  {
-    // The asphalt stops at the concrete: keep samples off the yards, plus one inside so the two surfaces meet.
-    const inPaved = (x, y) => WORLD.paved.some(r => x >= r[0][0] && x <= r[2][0] && y >= r[0][1] && y <= r[2][1]);
-    const keep = path.filter((p, i, a) => !inPaved(p[0], p[1]) || (a[i - 1] && !inPaved(...a[i - 1])) || (a[i + 1] && !inPaved(...a[i + 1])));
-    const pos = [], uv = [], color = [];
-    let dist = 0;
-    keep.forEach(([x, y, nx, ny], i) => {
-      if (i) dist += Math.hypot(x - keep[i - 1][0], y - keep[i - 1][1]);
-      // Older and newer stretches every few tens of metres break up the texture's repeat.
-      const tone = 0.9 + 0.2 * fbm(dist / 45, 3.7, 3);
-      for (const o of [-roadHalf - SHOULDER, 0, roadHalf + SHOULDER]) {
-        const px = x + nx * o, py = y + ny * o;
-        pos.push(px, elev(px, py) + 0.03, py); uv.push(Math.abs(o) / (roadHalf + SHOULDER), dist / ROAD_TILE); color.push(tone, tone, tone);
-      }
-    });
-    // Rows that would bridge a gap (where the road crosses a yard) are skipped.
-    const idx = gridIndex(3, keep.length, (i, j) => Math.hypot(keep[j + 1][0] - keep[j][0], keep[j + 1][1] - keep[j][1]) > 3);
-    const m = mesh(pos, idx, new T.MeshStandardMaterial({ map: asphaltTex, vertexColors: true,
-      roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { uv, color });
-    m.receiveShadow = true;
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setAttribute('color', new T.BufferAttribute(color, 3));
+    const m = new T.Mesh(g, terrainMat);
+    m.receiveShadow = true; m.renderOrder = 1; m.frustumCulled = false;
     scene.add(m);
-  }
+    return new Banded(m, groups);
+  })();
 
-  // ---- Concrete yards, with slow tone drift so the slab tiling does not repeat visibly ----
-  {
-    const pos = [], uv = [], color = [], idx = [];
-    for (const r of WORLD.paved) {
-      const [x0, y0] = r[0], [x1, y1] = r[2], nx = Math.ceil((x1 - x0) / 10) + 1, ny = Math.ceil((y1 - y0) / 10) + 1, base = pos.length / 3;
-      for (let j = 0; j < ny; j++) {
-        for (let i = 0; i < nx; i++) {
-          const x = x0 + (x1 - x0) * i / (nx - 1), y = y0 + (y1 - y0) * j / (ny - 1), tone = 0.9 + 0.18 * fbm(x / 30, y / 30, 2);
-          pos.push(x, elev(x, y) + 0.02, y); uv.push(x / CONCRETE_TILE, y / CONCRETE_TILE); color.push(tone, tone, tone * 0.98);
+  // ---- Far roads: plain asphalt strips over each original segment, lifted so the coarse ground does not bury them ----
+  const farRoads = (() => {
+    const pos = [], uv = [], color = [], groups = new Map();
+    for (const { r, cls } of roads) {
+      if (cls.yard) continue;
+      const h = r.width / 2;
+      r.pts.forEach((p, i, a) => {
+        const q = a[i + 1]; if (!q) return;
+        const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 32), ux = (q[1] - p[1]) / L * h, uy = -(q[0] - p[0]) / L * h;
+        for (let s = 0; s < n; s++) {
+          const t0 = s / n, t1 = (s + 1) / n, b = pos.length / 3;
+          for (const t of [t0, t1]) for (const side of [1, -1]) {
+            pos.push(p[0] + (q[0] - p[0]) * t + ux * side, p[2] + (q[2] - p[2]) * t + 0.35, p[1] + (q[1] - p[1]) * t + uy * side);
+            uv.push(0.35, 0); color.push(0.92, 0.92, 0.92);
+          }
+          const key = chunkOf(p[0] + (q[0] - p[0]) * (t0 + t1) / 2, p[1] + (q[1] - p[1]) * (t0 + t1) / 2), idx = [];
+          pushTri(idx, pos, b, b + 1, b + 2, 0, 1, 0); pushTri(idx, pos, b + 1, b + 3, b + 2, 0, 1, 0);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(...idx);
         }
-      }
-      for (const k of gridIndex(nx, ny)) idx.push(base + k);
+      });
     }
-    const m = mesh(pos, idx, new T.MeshStandardMaterial({ map: concreteTex, vertexColors: true,
-      roughness: 0.84, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { uv, color });
-    m.receiveShadow = true;
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new T.Float32BufferAttribute(color, 3));
+    const m = new T.Mesh(g, roadMat);
+    m.frustumCulled = false;
     scene.add(m);
-  }
+    return new Banded(m, groups);
+  })();
 
-  // ---- Structures: buildings, berms with fences, parked trailers, dock doors and bay markings ----
-  const structures = new Parts(), glass = new Parts(), paint = new Parts(), trim = new Parts(), berms = new Parts(), markings = new Parts();
-  const fencePanels = [], shade = { pos: [], uv: [], idx: [] };
-  // Adds a triangle to the shadow overlay wound to face up.
-  function shadeTri(a, b, c) {
-    const p = shade.pos, ux = p[b * 3] - p[a * 3], uz = p[b * 3 + 2] - p[a * 3 + 2], vx = p[c * 3] - p[a * 3], vz = p[c * 3 + 2] - p[a * 3 + 2];
-    shade.idx.push(a, ...(uz * vx - ux * vz > 0 ? [b, c] : [c, b]));
-  }
-  // Exact shadow of a prism standing from h0 to h1 over a footprint on flat ground: the hull of its two ends cast
-  // along the sun, laid just above the ground. It samples the blob's solid centre.
-  function castShade(corners, h0, h1, ground) {
+  // ---- Structures, merged for the whole map ----
+  const structures = new Batch(), glass = new Batch(), paint = new Batch(), marks = new Batch(), shade = { pos: [], uv: [], idx: [] };
+  function castShade(corners, h0, h1, ground) {   // exact shadow of a prism on flat ground: the hull of its ends cast along the sun
     const pts = [];
     for (const [x, y] of corners) for (const h of [h0, h1]) pts.push([x + SHADOW_RUN_X * h, y + SHADOW_RUN_Z * h]);
     const hull = convexHull(pts), base = shade.pos.length / 3;
-    for (const [x, y] of hull) { shade.pos.push(x, ground + 0.04, y); shade.uv.push(0.5, 0.5); }
-    for (let i = 1; i < hull.length - 1; i++) shadeTri(base, base + i, base + i + 1);
+    for (const [x, y] of hull) { shade.pos.push(x, ground + 0.05, y); shade.uv.push(0.5, 0.5); }
+    for (let i = 1; i < hull.length - 1; i++) pushTri(shade.idx, shade.pos, base, base + i, base + i + 1, 0, 1, 0);
   }
-  const corners = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  // A flat painted rectangle centred at (x, y), lying on the surface.
+  const paintRect = (x, y, along, across, heading, c) => {
+    const fx = Math.cos(heading) / 2, fy = Math.sin(heading) / 2, e = heightAt(x, y) + 0.02;
+    marks.face([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, s]) => [x + a * along * fx - s * across * fy, e, y + a * along * fy + s * across * fx]), c, 0, 1, 0);
+  };
+  const dir = h => [Math.cos(h), Math.sin(h)], left = h => [Math.sin(h), -Math.cos(h)];
 
-  // White industrial buildings with a red band, a plinth, a ribbon of windows and roll-up doors on the long sides.
-  function building(x0, y0, x1, y1) {
-    const w = x1 - x0, d = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, e = elev(cx, cy), H = BUILDING_HEIGHT;
-    const body = structures.box(w, H, d, cx, e, cy, PALETTE.wall), roof = new T.Color(PALETTE.roof);
-    for (let i = 0; i < body.attributes.color.count; i++) if (body.attributes.normal.getY(i) > 0.5) roof.toArray(body.attributes.color.array, i * 3);
-    structures.box(w + 0.06, 0.9, d + 0.06, cx, e + H - 2.3, cy, PALETTE.stripe);
-    structures.box(w + 0.04, 0.6, d + 0.04, cx, e, cy, PALETTE.plinth);
-    // Along the two long faces: window panels and doors, a few centimetres proud of the wall.
-    const alongX = w >= d, len = alongX ? w : d;
-    const at = (s, side) => alongX ? [cx + s, cy + side * (d / 2 + 0.04)] : [cx + side * (w / 2 + 0.04), cy + s];
-    for (const side of [-1, 1]) {
-      for (let s = -len / 2 + 4.6; s < len / 2 - 2.4; s += 4.2) {
-        const [gx, gy] = at(s, side);
-        glass.box(alongX ? 3.2 : 0.04, 1.3, alongX ? 0.04 : 3.2, gx, e + 3.4, gy);
+  // Buildings: real footprints extruded. Tesla's factories are white with the red band and a ribbon of windows;
+  // TRIC warehouses are tilt-up concrete in a few tones, with rows of dock doors along their two longest walls.
+  for (const b of MAP.buildings) {
+    const p = b.poly, s = Math.sign(signedArea(p)) || 1, tesla = b.kind === 'factory', z = b.z, H = b.h;
+    const tone = 0.92 + 0.12 * hash2(p.length, Math.round(p[0][0])), wall = tesla ? COL.wall : COL.panel.clone().multiplyScalar(tone);
+    const edges = p.map((q, i) => { const r = p[(i + 1) % p.length], L = Math.hypot(r[0] - q[0], r[1] - q[1]); return { q, r, L, nx: s * (r[1] - q[1]) / L, ny: -s * (r[0] - q[0]) / L }; });
+    const doorWalls = new Set(tesla ? [] : edges.slice().sort((a, c) => c.L - a.L).slice(0, 2));
+    for (const ed of edges) {
+      const { q, r, L, nx, ny } = ed, band = (o, e0, e1, c, set = structures, inset = 0) => {
+        const ix = (r[0] - q[0]) / L * inset, iy = (r[1] - q[1]) / L * inset;
+        set.face([[q[0] + ix + nx * o, z + e0, q[1] + iy + ny * o], [r[0] - ix + nx * o, z + e0, r[1] - iy + ny * o],
+          [r[0] - ix + nx * o, z + e1, r[1] - iy + ny * o], [q[0] + ix + nx * o, z + e1, q[1] + iy + ny * o]], c, nx, 0, ny);
+      };
+      band(0, -4, H, wall);
+      band(0.03, -0.2, 0.6, COL.plinth);
+      band(0.05, H - (tesla ? 2.3 : 0.7), H - (tesla ? 1.4 : 0.35), tesla ? COL.stripe : COL.plinth);
+      if (tesla && L > 20) band(0.06, 3, 4.4, COL.dark, glass, 2);
+      if (doorWalls.has(ed)) for (let t = 6; t < L - 6; t += 4.6) {
+        const ox = q[0] + (r[0] - q[0]) * t / L, oy = q[1] + (r[1] - q[1]) * t / L, ux = (r[0] - q[0]) / L * 1.5, uy = (r[1] - q[1]) / L * 1.5;
+        structures.face([[ox - ux + nx * 0.04, z + 1.2, oy - uy + ny * 0.04], [ox + ux + nx * 0.04, z + 1.2, oy + uy + ny * 0.04],
+          [ox + ux + nx * 0.04, z + 4, oy + uy + ny * 0.04], [ox - ux + nx * 0.04, z + 4, oy - uy + ny * 0.04]], COL.door, nx, 0, ny);
       }
-      for (const s of [-len * 0.28, len * 0.18]) {
-        const [gx, gy] = at(s, side);
-        structures.box(alongX ? 4.2 : 0.05, 4.4, alongX ? 0.05 : 4.2, gx, e, gy, PALETTE.door);
-      }
     }
-    castShade(corners(x0, y0, x1, y1), 0, H, e);
-    // The roof, which fills the top-down docking view: a parapet, milky skylight strips and a few air handlers.
-    const across = alongX ? d : w, top = e + H;
-    for (const side of [-1, 1]) {
-      structures.box(alongX ? w : 0.3, 0.6, alongX ? 0.3 : d, alongX ? cx : cx + side * (w / 2 - 0.15), top, alongX ? cy + side * (d / 2 - 0.15) : cy, PALETTE.wall);
-      structures.box(alongX ? 0.3 : w, 0.6, alongX ? d : 0.3, alongX ? cx + side * (w / 2 - 0.15) : cx, top, alongX ? cy : cy + side * (d / 2 - 0.15), PALETTE.wall);
-    }
-    for (let s = -len / 2 + 6; s < len / 2 - 4; s += 7.5) {
-      structures.box(alongX ? 1.4 : across * 0.6, 0.25, alongX ? across * 0.6 : 1.4, alongX ? cx + s : cx, top, alongX ? cy : cy + s, PALETTE.skylight);
-    }
-    for (let k = 0, units = Math.max(2, Math.round(len / 35)); k < units; k++) {
-      const s = (k + 0.5) / units * len - len / 2 + 3.7, o = across * 0.3 * (k % 2 ? 1 : -1);
-      const [ux, uy] = alongX ? [cx + s, cy + o] : [cx + o, cy + s];
-      structures.box(2.6, 1.5, 1.8, ux, top, uy, PALETTE.door);
-      castShade(corners(ux - 1.3, uy - 0.9, ux + 1.3, uy + 0.9), 0, 1.5, top);
-    }
-  }
-  // Fence lines are deep collision boxes; each becomes a low gravel berm across its footprint with a chain-link
-  // fence along its crest, so the truck stops where the berm starts.
-  function berm(x0, y0, x1, y1) {
-    const w = x1 - x0, d = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, e = elev(cx, cy);
-    const inset = Math.min(1.8, 0.3 * Math.min(w, d));
-    const g = new T.BoxGeometry(w, BERM_HEIGHT, d), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) > 0) { p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * inset); p.setZ(i, p.getZ(i) - Math.sign(p.getZ(i)) * inset); }
-    }
-    g.translate(cx, e + BERM_HEIGHT / 2 - 0.05, cy).computeVertexNormals();
-    const uvs = g.attributes.uv, colors = new Float32Array(p.count * 3).fill(0.9);
-    for (let i = 0; i < p.count; i++) uvs.setXY(i, p.getX(i) / DESERT_TILE, p.getZ(i) / DESERT_TILE);
-    g.setAttribute('color', new T.BufferAttribute(colors, 3));
-    berms.list.push(g);
-    const alongX = w >= d, len = alongX ? w : d, top = e + BERM_HEIGHT - 0.05, posts = Math.max(1, Math.round((len - 0.6) / POST_SPACING));
-    for (let k = 0; k <= posts; k++) {
-      const s = -len / 2 + 0.3 + (len - 0.6) * k / posts;
-      structures.box(0.07, FENCE_HEIGHT, 0.07, alongX ? cx + s : cx, top, alongX ? cy : cy + s, PALETTE.post);
-    }
-    structures.box(alongX ? len - 0.6 : 0.05, 0.05, alongX ? 0.05 : len - 0.6, cx, top + FENCE_HEIGHT - 0.05, cy, PALETTE.post);
-    fencePanels.push([alongX ? x0 + 0.3 : cx, alongX ? cy : y0 + 0.3, alongX ? x1 - 0.3 : cx, alongX ? cy : y1 - 0.3, top]);
-    castShade(corners(x0 + inset, y0 + inset, x1 - inset, y1 - inset), 0, BERM_HEIGHT, e);
-  }
-  // A parked dry van like the player's (index.html makeTrailer), kingpin at (x, y), merged into the static draws.
-  function parkedTrailer(x, y, heading) {
-    const e = elev(x, y), m = new T.Matrix4().makeRotationY(-heading).setPosition(x, e, y), L = P.trailerLength, mid = P.kingpinToFront - L / 2;
-    const part = (set, geo, lx, ly, lz, color) => set.add(geo, new T.Matrix4().makeTranslation(lx, ly, lz).premultiply(m), color);
-    part(paint, new T.BoxGeometry(L, 2.9, P.width), mid, 1.25 + 1.45, 0);
-    part(trim, new T.BoxGeometry(3, 0.5, 1.3), -P.kingpinToAxle, 1, 0);
-    for (const ax of [-0.65, 0.65]) for (const side of [-1, 1]) {
-      part(trim, new T.CylinderGeometry(0.52, 0.52, 0.6, 16).rotateX(Math.PI / 2), ax - P.kingpinToAxle, 0.52, side * (P.width / 2 - 0.3));
-    }
-    for (const z of [-0.9, 0.9]) part(trim, new T.BoxGeometry(0.15, 1.25, 0.15), -2.8, 0.625, z);
-    part(structures, new T.BoxGeometry(0.06, 0.25, 2.2), mid - L / 2, 1.475, 0, PALETTE.lamp);
-    const c = Math.cos(heading), s = Math.sin(heading), front = P.kingpinToFront, back = front - L, hw = P.width / 2;
-    castShade([[front, -hw], [front, hw], [back, hw], [back, -hw]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]), 1.25, 4.15, e);
-  }
-  for (const r of WORLD.boxes) {
-    const [x0, y0] = r[0], [x1, y1] = r[2], w = x1 - x0, d = y1 - y0;
-    if (Math.abs(Math.max(w, d) - P.trailerLength) < 0.1) {   // parked trailers, nose away from the dock
-      if (w > d) parkedTrailer(x1 - P.kingpinToFront, (y0 + y1) / 2, 0);
-      else parkedTrailer((x0 + x1) / 2, y1 - P.kingpinToFront, Math.PI / 2);
-    } else if (Math.min(w, d) <= 12) berm(x0, y0, x1, y1);
-    else building(x0, y0, x1, y1);
-  }
-  // Dock bays: the target bay is green (door and floor); every bay has white guide lines, a black seal and bumpers.
-  for (const bx of WORLD.bays) {
-    const d = WORLD.dock, e = elev(bx, d.y), target = bx === d.x;
-    structures.box(3.6, 3.4, 0.25, bx, e + 1, d.y + 0.02, PALETTE.seal);
-    structures.box(3.2, 3, 0.3, bx, e + 1.2, d.y + 0.05, target ? PALETTE.green : PALETTE.door);
-    for (const side of [-1, 1]) structures.box(0.35, 0.45, 0.25, bx + side * 1.3, e + 1.05, d.y + 0.25, PALETTE.seal);
-    if (target) markings.box(4.4, 0.01, 18, bx, e + 0.03, d.y + 9, PALETTE.green);
-    for (const side of [-1, 1]) markings.box(0.12, 0.01, 18, bx + side * 2.3, e + 0.03, d.y + 9, PALETTE.line);
-  }
-  scene.add(structures.build(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 })), glass.build(MATERIALS.glass), berms.build(terrainMat));
-  if (paint.list.length) scene.add(paint.build(MATERIALS.paint), trim.build(MATERIALS.trim));
-  if (markings.list.length) scene.add(markings.build(new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6,
-    polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })));
-  if (fencePanels.length) {
-    // Chain-link reads as a faint grey veil at these distances. Each panel faces both ways as two quads. Unlit, like
-    // the shadow overlay, so the two share one shader program.
-    const pos = [], uv = [], idx = [];
-    for (const [x0, y0, x1, y1, h] of fencePanels) {
-      const b = pos.length / 3;
-      pos.push(x0, h, y0, x1, h, y1, x0, h + FENCE_HEIGHT - 0.05, y0, x1, h + FENCE_HEIGHT - 0.05, y1); uv.push(0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5);
-      idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3, b, b + 2, b + 1, b + 2, b + 3, b + 1);
-    }
-    scene.add(mesh(pos, idx, new T.MeshBasicMaterial({ color: '#6f7377', alphaMap: blobTex, transparent: true, opacity: 0.3, depthWrite: false }), { uv }));
+    const base = structures.size;
+    for (const q of p) structures.v(q[0], z + H, q[1], COL.roof);
+    for (const [a, c, d] of T.ShapeUtils.triangulateShape(p.map(q => new T.Vector2(q[0], q[1])), [])) pushTri(structures.idx, structures.pos, base + a, base + c, base + d, 0, 1, 0);
+    // Its shadow, as the hull of the footprint's convex parts is close enough for these boxy footprints.
+    castShade(p, 0, H, z);
   }
 
-  // ---- Scrub and rocks: sparse sagebrush and rabbitbrush, denser away from the road, none on anything drivable ----
-  let bushCount = 0, rockCount = 0;
+  // Dock doors at the mission docks: seal, door, bumpers, and guide lines out across the court.
+  for (const d of MAP.docks) {
+    const [fx, fy] = dir(d.heading), [lx, ly] = left(d.heading), x = d.x - fx * 0.35, y = d.y - fy * 0.35, e = heightAt(d.x, d.y);
+    structures.box(x, y, e + 0.8, 0.3, 3.7, 3.6, d.heading, COL.seal);
+    structures.box(x + fx * 0.1, y + fy * 0.1, e + 1.1, 0.3, 3.1, 3.1, d.heading, COL.door);
+    for (const side of [-1, 1]) structures.box(x + fx * 0.3 + lx * side * 1.3, y + fy * 0.3 + ly * side * 1.3, e + 0.9, 0.25, 0.35, 0.45, d.heading, COL.black);
+    for (const side of [-1, 1]) paintRect(d.x + fx * 9 + lx * side * 2.2, d.y + fy * 9 + ly * side * 2.2, 18, 0.12, d.heading, COL.white);
+  }
+
+  // Slots: stall lines for parking and charging, a yellow box for stops, a start line, the weighbridge plate.
+  for (const sl of MAP.slots) {
+    const [fx, fy] = dir(sl.heading), [lx, ly] = left(sl.heading), cx = sl.x + fx, cy = sl.y + fy;
+    if (sl.kind === 'park' || sl.kind === 'charge') for (const side of [-1, 1]) paintRect(cx + lx * side * 1.95, cy + ly * side * 1.95, 14, 0.12, sl.heading, COL.white);
+    if (sl.kind === 'stop') {
+      for (const side of [-1, 1]) paintRect(cx + lx * side * 2.2, cy + ly * side * 2.2, 14, 0.2, sl.heading, COL.yellow);
+      for (const end of [-1, 1]) paintRect(cx + fx * end * 7, cy + fy * end * 7, 0.2, 4.6, sl.heading, COL.yellow);
+    }
+    if (sl.kind === 'start') paintRect(sl.x + fx * (P.tractorFront + 0.3), sl.y + fy * (P.tractorFront + 0.3), 0.3, 3.6, sl.heading, COL.white);
+    if (sl.kind === 'scale') structures.box(cx, cy, heightAt(cx, cy) - 0.02, 24, 3.4, 0.07, sl.heading, COL.steel);
+    // A Megacharger cabinet on the driver's side, ahead of the rear axle, between two bollards.
+    if (sl.kind === 'charge') {
+      const x = sl.x + fx * 2 + lx * 2.7, y = sl.y + fy * 2 + ly * 2.7, e = heightAt(x, y);
+      paint.box(x, y, e, 0.8, 0.7, 2.3, sl.heading, COL.white);
+      structures.box(x - lx * 0.36, y - ly * 0.36, e + 1.2, 0.5, 0.04, 0.7, sl.heading, COL.black);
+      structures.box(x, y, e + 2.3, 0.84, 0.74, 0.12, sl.heading, COL.black);
+      for (const end of [-1, 1]) structures.cylinder(x + fx * end * 1.1, e, y + fy * end * 1.1, 0, 1, 0, 0.11, 1, 8, COL.post);
+      castShade([[x - 0.4, y - 0.4], [x + 0.4, y - 0.4], [x + 0.4, y + 0.4], [x - 0.4, y + 0.4]], 0, 2.4, e);
+    }
+  }
+
+  // Course furniture: NVH bump strips (yellow and black ribs across the road) and the U-turn barrels.
+  for (const f of MAP.features) {
+    const [fx, fy] = dir(f.heading), [lx, ly] = left(f.heading);
+    if (f.kind === 'bumps') {
+      const ribs = 4, strips = Math.round(f.width);
+      for (let k = 0; k < ribs; k++) for (let c = 0; c < strips; c++) {
+        const a = (k + 0.5) / ribs * f.length - f.length / 2, o = (c + 0.5) / strips * f.width - f.width / 2, x = f.x + fx * a + lx * o, y = f.y + fy * a + ly * o;
+        structures.box(x, y, heightAt(x, y) - 0.01, 0.32, f.width / strips, 0.06, f.heading, c % 2 ? COL.black : COL.yellow);
+      }
+    }
+    if (f.kind === 'barrels') for (const [x, y] of f.at) {
+      const e = heightAt(x, y), r = f.r ?? 0.4;
+      [[0, 0.3, COL.orange], [0.3, 0.15, COL.white], [0.45, 0.2, COL.orange], [0.65, 0.15, COL.white], [0.8, 0.2, COL.orange]]
+        .forEach(([e0, h, c]) => structures.cylinder(x, e + e0, y, 0, 1, 0, r, h, 12, c));
+      castShade([[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]], 0, 1, e);
+    }
+  }
+
+  // Outbound rows: new Semis parked either side of each outbound slot, 4.2 m apart, inside the outbound area.
+  const obstacles = [];
   {
-    // A low, lumpy clump: each corner of an icosahedron pushed in or out, darker underneath, with normals from its
-    // middle so the canopy shades softly rather than in facets. Instances turn and stretch it, so one shape is enough.
-    const bush = new T.IcosahedronGeometry(0.62, 0), p = bush.attributes.position, nrm = bush.attributes.normal, v = new T.Vector3();
-    const occlusion = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i);
-      const lump = 0.72 + 0.5 * hash2(Math.round(v.x * 100), Math.round(v.y * 100) * 7 + Math.round(v.z * 100));
-      v.multiplyScalar(lump).setY(v.y * 0.8 + 0.42);
-      p.setXYZ(i, v.x, v.y, v.z);
-      v.y -= 0.25; v.normalize(); nrm.setXYZ(i, v.x, v.y, v.z);
-      occlusion.fill(0.5 + 0.5 * smoothstep(0, 0.75, p.getY(i)), i * 3, i * 3 + 3);   // darker underneath
+    const site = MAP.sites.find(s => s.id === 'outbound'), parks = MAP.slots.filter(s => s.kind === 'park' && site?.area && polyDistance(site.area, s.x, s.y) === 0);
+    for (const sl of parks) for (let k = -3; k <= 3; k++) {
+      const [lx, ly] = left(sl.heading), x = sl.x + lx * k * 4.2, y = sl.y + ly * k * 4.2;
+      if (!k || polyDistance(site.area, x, y) > 0) continue;
+      if (parks.some(o => Math.hypot(o.x - x, o.y - y) < 4) || obstacles.some(o => Math.hypot(o.x - x, o.y - y) < 4)) continue;
+      obstacles.push({ x, y, heading: sl.heading, front: P.tractorFront, rear: P.tractorLength - P.tractorFront, width: P.width });
     }
-    bush.setAttribute('color', new T.BufferAttribute(occlusion, 3));
-    const rock = new T.IcosahedronGeometry(1, 0);
-    rock.setAttribute('color', new T.BufferAttribute(new Float32Array(rock.attributes.position.count * 3).fill(1), 3));
-    const bushMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true }), rockMat = new T.MeshStandardMaterial({ roughness: 0.88, vertexColors: true });
-    const sage = ['#6f7760', '#646b55', '#7b806a', '#8a8558', '#6b5f4c'].map(c => new T.Color(c));
-    const stone = ['#6e5d4c', '#7f6f5e', '#57493d', '#8a7560'].map(c => new T.Color(c));   // desert varnish
-    const chunks = new Map(), rocks = [];
-    for (let y = ey0 - VEG_REACH; y < ey1 + VEG_REACH; y += VEG_CELL) {
-      for (let x = ex0 - VEG_REACH; x < ex1 + VEG_REACH; x += VEG_CELL) {
-        const px = x + rand() * VEG_CELL, py = y + rand() * VEG_CELL, c = clearance(px, py, VEG_REACH);
-        if (c < VEG_CLEAR || c > VEG_REACH) continue;
-        if (rand() < (0.12 + 0.6 * smoothstep(VEG_CLEAR, 140, c)) * smoothstep(0.28, 0.62, fbm(px / 90, py / 90, 2))) {
-          const key = `${Math.floor(px / VEG_CHUNK)},${Math.floor(py / VEG_CHUNK)}`;
-          if (!chunks.has(key)) chunks.set(key, []);
-          const r = 0.55 + 0.75 * rand(), h = r * (0.7 + 0.45 * rand());
-          chunks.get(key).push([px, py, r, h, rand() * 6.3, sage[Math.floor(rand() * sage.length)]]);
-        }
-        const rx = x + rand() * VEG_CELL, ry = y + rand() * VEG_CELL, rc = clearance(rx, ry, VEG_REACH);
-        if (rc >= VEG_CLEAR + 1 && rand() < 0.04 + 0.08 * smoothstep(40, 250, rc)) {
-          const r = 0.25 + 1.1 * rand() ** 3 * (0.5 + smoothstep(30, 200, rc));
-          rocks.push([rx, ry, r, r * (0.45 + 0.3 * rand()), rand() * 6.3, stone[Math.floor(rand() * stone.length)]]);
-        }
-      }
+    for (const o of obstacles) parkedSemi(o.x, o.y, o.heading);
+  }
+  // A new tractor like the player's (index.html), rear axle at (x, y): chassis, cab profile, glass and six wheels.
+  function parkedSemi(x, y, heading) {
+    const e = heightAt(x, y), c = Math.cos(heading), s = Math.sin(heading), W = P.width / 2, F = P.tractorFront;
+    const at = (a, b, h) => [x + a * c - b * s, e + h, y + a * s + b * c];
+    structures.box(x + c * (F - P.tractorLength + 3.2) / 2, y + s * (F - P.tractorLength + 3.2) / 2, e + 0.55, P.tractorLength - 2.9, 1.3, 0.5, heading, COL.trim);
+    const prof = [[2.6, 0.45], [F, 0.45], [F, 1.5], [F - 0.6, 2.3], [F - 1.5, 3.9], [2.6, 3.95]];
+    for (const side of [-1, 1]) paint.face(prof.map(([a, h]) => at(a, side * W, h)), COL.white, -s * side, 0, c * side);
+    prof.forEach(([a, h], i) => {
+      const [a2, h2] = prof[(i + 1) % prof.length], na = h2 - h, nh = -(a2 - a);   // outward in the profile plane
+      const set = i === 3 ? glass : paint, o = i === 3 ? 0.02 : 0;
+      set.face([at(a + na * o, -W, h + nh * o), at(a2 + na * o, -W, h2 + nh * o), at(a2 + na * o, W, h2 + nh * o), at(a + na * o, W, h + nh * o)],
+        COL.white, c * na, nh, s * na);
+    });
+    for (const side of [-1, 1]) glass.face([at(3, side * (W + 0.02), 2.35), at(4.5, side * (W + 0.02), 2.35), at(4.5, side * (W + 0.02), 3.15), at(3, side * (W + 0.02), 3.15)], COL.dark, -s * side, 0, c * side);
+    for (const [a, w] of [[P.wheelbase, 0.35], [0.7, 0.6], [-0.7, 0.6]]) for (const side of [-1, 1]) {
+      const [px, py, pz] = at(a, side * (W - w), 0.52);
+      structures.cylinder(px, py, pz, s * side, 0, -c * side, 0.52, w, 10, COL.trim);
     }
-    // A soft ellipse stretched away from the sun, draped on the terrain.
-    const runLen = Math.hypot(SHADOW_RUN_X, SHADOW_RUN_Z), ux = SHADOW_RUN_X / runLen, uy = SHADOW_RUN_Z / runLen;
-    function blobShade(x, y, r, h) {
-      const run = h * runLen, half = r * 0.95 + run * 0.45, cx = x + ux * run * 0.45, cy = y + uy * run * 0.45, base = shade.pos.length / 3;
-      for (const [a, b, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [-1, 1, 0, 1], [1, 1, 1, 1]]) {
-        const sx = cx + ux * a * half - uy * b * r * 0.9, sy = cy + uy * a * half + ux * b * r * 0.9;
-        shade.pos.push(sx, groundAt(sx, sy) + 0.05, sy); shade.uv.push(u, v);
-      }
-      shadeTri(base, base + 1, base + 2); shadeTri(base + 1, base + 3, base + 2);
-    }
-    const m = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), scale = new T.Vector3();
-    const plant = (geometry, material, list, sink) => {
-      const im = new T.InstancedMesh(geometry, material, list.length);
-      list.forEach(([x, y, r, h, turn, color], i) => {
-        im.setMatrixAt(i, m.compose(at.set(x, groundAt(x, y) - sink * h, y), q.setFromAxisAngle(up, turn), scale.set(r, h, r * (0.8 + 0.4 * ((i * 0.618) % 1)))));
-        im.setColorAt(i, color);
-        blobShade(x, y, r, h * (1 - sink));
-      });
-      im.computeBoundingSphere();
-      scene.add(im);
-    };
-    for (const list of chunks.values()) { plant(bush, bushMat, list, 0.12); bushCount += list.length; }
-    plant(rock, rockMat, rocks, 0.35); rockCount = rocks.length;
+    castShade([[F, -W], [F, W], [-P.tractorLength + F, W], [-P.tractorLength + F, -W]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]), 0.45, 3.95, e);
   }
 
-  // ---- Static shadows: one alpha overlay tinted like sky-lit shade. Fog acts on it, so far shadows fade with the haze ----
+  // Railway: a ballast bank with two rails, following its grade.
+  MAP.railway.forEach((p, i, a) => {
+    const q = a[i + 1]; if (!q) return;
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 60), ux = (q[1] - p[1]) / L, uy = -(q[0] - p[0]) / L;
+    for (let k = 0; k < n; k++) {
+      const pt = t => [p[0] + (q[0] - p[0]) * t, railZ[i] + (railZ[i + 1] - railZ[i]) * t, p[1] + (q[1] - p[1]) * t];
+      const A = pt(k / n), B = pt((k + 1) / n), off = (P0, o, h) => [P0[0] + ux * o, P0[1] + h, P0[2] + uy * o];
+      for (const [o0, o1, h0, h1] of [[-3.4, -1.6, -0.2, 0.35], [-1.6, 1.6, 0.35, 0.35], [1.6, 3.4, 0.35, -0.2]])
+        structures.face([off(A, o0, h0), off(A, o1, h1), off(B, o1, h1), off(B, o0, h0)], COL.ballast, 0, 1, 0);
+      for (const o of [-0.72, 0.72]) for (const [o0, o1] of [[o - 0.04, o + 0.04]])
+        structures.face([off(A, o0, 0.5), off(A, o1, 0.5), off(B, o1, 0.5), off(B, o0, 0.5)], COL.rail, 0, 1, 0);
+    }
+  });
+
+  // Aprons: flat concrete, subdivided so a slow tone drift hides the slab texture's repeat.
+  const aprons = new Batch();
+  for (const ap of MAP.paved) {
+    const [p0, p1, p2, p3] = ap.poly, nu = Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 12), nv = Math.ceil(Math.hypot(p3[0] - p0[0], p3[1] - p0[1]) / 12), b = aprons.size, tone = new T.Color();
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const u = i / nu, v = j / nv, ax = p0[0] + (p1[0] - p0[0]) * u, ay = p0[1] + (p1[1] - p0[1]) * u, bx = p3[0] + (p2[0] - p3[0]) * u, by = p3[1] + (p2[1] - p3[1]) * u;
+      const x = ax + (bx - ax) * v, y = ay + (by - ay) * v, t = 0.9 + 0.18 * fbm(x / 30, y / 30, 2);
+      aprons.v(x, ap.z + 0.03, y, tone.setRGB(t, t, t * 0.98), x / CONCRETE_TILE, y / CONCRETE_TILE);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = b + j * (nu + 1) + i, c = a + nu + 1;
+      pushTri(aprons.idx, aprons.pos, a, a + 1, c, 0, 1, 0); pushTri(aprons.idx, aprons.pos, a + 1, c + 1, c, 0, 1, 0);
+    }
+  }
+
+  // River: water a little below its banks, over the graded channel.
+  const water = new Batch();
   {
-    const m = mesh(shade.pos, shade.idx, new T.MeshBasicMaterial({ color: SHADE_TINT, alphaMap: blobTex, transparent: true,
-      opacity: SHADE_OPACITY, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), { uv: shade.uv });
-    m.renderOrder = -1;   // before other transparent surfaces, right over the ground
-    scene.add(m);
+    const w = new T.Color(1, 1, 1), pts = MAP.river;
+    let prev = -1;
+    pts.forEach((p, i) => {
+      if (!pts[i + 1]) return;
+      const q = pts[i + 1], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 15);
+      const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 2)];
+      for (let k = 0; k <= n; k++) {
+        if (k === 0 && prev >= 0) continue;
+        const t = k / n, x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t, z = riverZ[i] + (riverZ[i + 1] - riverZ[i]) * t - 0.5;
+        const tx = (q[0] - a[0]) * (1 - t) + (c[0] - p[0]) * t, ty = (q[1] - a[1]) * (1 - t) + (c[1] - p[1]) * t, l = Math.hypot(tx, ty);
+        const b = water.size;
+        water.v(x + ty / l * 10, z, y - tx / l * 10, w); water.v(x - ty / l * 10, z, y + tx / l * 10, w);
+        if (prev >= 0) { pushTri(water.idx, water.pos, prev, prev + 1, b, 0, 1, 0); pushTri(water.idx, water.pos, prev + 1, b + 1, b, 0, 1, 0); }
+        prev = b;
+      }
+    });
   }
 
-  // ---- Skyline: rugged brown ranges all round. They are far enough to sit still as the truck moves, so the rings
-  // follow the camera and stay inside its far plane: a nearer line of foothills and the paler main range behind. ----
+  const shadeMesh = mesh(shade.pos, shade.idx, shadeMat, { uv: shade.uv });
+  shadeMesh.renderOrder = -1;   // before other transparent surfaces, right over the ground
+  for (const m of [structures.build(propMat), glass.build(MATERIALS.glass), paint.build(MATERIALS.paint), marks.build(markMat),
+    aprons.build(concreteMat), water.build(waterMat), shadeMesh]) if (m) scene.add(m);
+
+  // ---- Skyline: rugged brown ranges all round, past the foothills. They follow the camera. ----
   {
     const pos = [], color = [], idx = [], c = new T.Color();
     const tones = ['#977653', '#755a41', '#56473b'].map(h => new T.Color(h));
@@ -802,11 +945,9 @@ export function buildWorld(scene, renderer, tier) {
       for (let i = 0; i <= segments; i++) {
         const a = i / segments * Math.PI * 2, top = lowest + (highest - lowest) * ridge(a) ** 1.6, gully = 0.82 + 0.3 * fbm(i * 0.31, seed, 2);
         for (const f of rows) {
-          // Each slope vertex pushed in or out and up or down a little, so the shading shows spurs and gullies.
           const bump = f > 0 && f < 1 ? hash2(i, seed * 7 + f * 100) - 0.5 : 0;
           const y = base + (top - base) * (f + bump * 0.06), r = radius - (1 - f) * (top - base) * 1.6 + bump * 0.05 * radius;
           pos.push(Math.cos(a) * r, y, Math.sin(a) * r);
-          // Mottled by scrub and rock outcrops, darker up the gullies.
           c.copy(tones[0]).lerp(tones[1], smoothstep(0.35, 0.75, f)).lerp(tones[2], smoothstep(0.75, 1, f) * 0.8)
             .multiplyScalar(gully * (0.72 + 0.45 * hash2(i * 3 + 1, seed + f * 50)));
           color.push(c.r, c.g, c.b);
@@ -817,18 +958,233 @@ export function buildWorld(scene, renderer, tier) {
         idx.push(a, b, a + 1, b, b + 1, a + 1);   // faces the centre
       }
     }
-    range(1450, 25, 165, 480, 3);
-    range(2300, 70, 330, 300, 9);
+    range(12500, 150, 700, 360, 3);
+    range(15500, 300, 1100, 240, 9);
     const ring = mesh(pos, idx, new T.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), { color });
     ring.frustumCulled = false; ring.renderOrder = 2;   // behind everything but the sky
     ring.onBeforeRender = (r, s, camera) => ring.matrixWorld.setPosition(camera.position.x, 0, camera.position.z);
     scene.add(ring);
   }
 
-  // Upload the textures now rather than in the first frame.
-  for (const t of [asphaltTex, concreteTex, desertTex, blobTex]) renderer.initTexture(t);
-  performance.measure('world:build', { start: t2, detail: { shadowType: renderer.shadowMap.type, shadowMap: tier.shadow,
-    terrain: xs.length * ys.length, bushes: bushCount, rocks: rockCount } });
+  // ---- Chunks: the detailed map near the camera ----
+  const bush = (() => {   // a low, lumpy clump, darker underneath; non-indexed so each copy is a straight transform
+    const g = new T.IcosahedronGeometry(0.62, 0), p = g.attributes.position, nrm = g.attributes.normal, v = new T.Vector3(), occ = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const lump = 0.72 + 0.5 * hash2(Math.round(v.x * 100), Math.round(v.y * 100) * 7 + Math.round(v.z * 100));
+      v.multiplyScalar(lump).setY(v.y * 0.8 + 0.42);
+      p.setXYZ(i, v.x, v.y, v.z);
+      v.y -= 0.25; v.normalize(); nrm.setXYZ(i, v.x, v.y, v.z);
+      occ[i] = 0.5 + 0.5 * smoothstep(0, 0.75, p.getY(i));
+    }
+    return { pos: p.array, nrm: nrm.array, occ };
+  })();
+  const rockShape = (() => { const g = new T.IcosahedronGeometry(1, 0); return { pos: g.attributes.position.array, nrm: g.attributes.normal.array, occ: new Float32Array(g.attributes.position.count).fill(1) }; })();
+  const canopy = (() => {   // a cottonwood crown: a lumpy sphere, darker inside and underneath
+    const g = new T.IcosahedronGeometry(1, 1), p = g.attributes.position, nrm = g.attributes.normal, v = new T.Vector3(), occ = new Float32Array(p.count);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      v.multiplyScalar(0.8 + 0.35 * hash2(Math.round(v.x * 50) + 3, Math.round(v.y * 50) * 5 + Math.round(v.z * 50))).setY(v.y * 0.8);
+      p.setXYZ(i, v.x, v.y, v.z);
+      occ[i] = 0.55 + 0.45 * smoothstep(-0.8, 0.8, v.y);
+      v.normalize(); nrm.setXYZ(i, v.x, v.y, v.z);
+    }
+    return { pos: p.array, nrm: nrm.array, occ };
+  })();
+  const trunk = (() => { const g = new T.CylinderGeometry(0.22, 0.4, 1, 6, 1, true).translate(0, 0.5, 0).toNonIndexed(); return { pos: g.attributes.position.array, nrm: g.attributes.normal.array, occ: new Float32Array(g.attributes.position.count).fill(1) }; })();
+  const sage = ['#6f7760', '#646b55', '#7b806a', '#8a8558', '#6b5f4c'].map(C), stone = ['#6e5d4c', '#7f6f5e', '#57493d', '#8a7560'].map(C);
+  const leaf = ['#6c7a3c', '#7d8842', '#5f6d35'].map(C), bark = C('#5d5246');
+  const runLen = Math.hypot(SHADOW_RUN_X, SHADOW_RUN_Z), sux = SHADOW_RUN_X / runLen, suy = SHADOW_RUN_Z / runLen;
+
+  const chunks = new Map(), active = new Set(), queue = [];
+  let job = null, jobKey = -1, ci = NaN, cj = NaN, texturesStarted = false, built = 0, buildMs = 0;
+
+  // Builds one chunk, yielding between rows and batches so a frame spends at most JOB_MS on it.
+  function* chunkJob(key) {
+    const i0 = key % NCX, j0 = (key - i0) / NCX, x0 = bx0 + i0 * CHUNK, y0 = by0 + j0 * CHUNK, n = CHUNK / GRID + 1, group = new T.Group();
+    // Ground: heights on an (n + 2)^2 grid so normals come from neighbours, even across the chunk's edge.
+    const hs = new Float32Array((n + 2) * (n + 2)), count = n * n + 4 * n;
+    const pos = new Float32Array(count * 3), nrm = new Float32Array(count * 3), uv = new Float32Array(count * 2), col = new Float32Array(count * 3);
+    for (let j = -1; j <= n; j++) {
+      for (let i = -1; i <= n; i++) hs[(j + 1) * (n + 2) + i + 1] = sample(x0 + i * GRID, y0 + j * GRID).h;
+      if (j % 8 === 7) yield;
+    }
+    for (let j = 0, k = 0; j < n; j++) {
+      for (let i = 0; i < n; i++, k++) {
+        const x = x0 + i * GRID, y = y0 + j * GRID, c = (j + 1) * (n + 2) + i + 1;
+        const dx = hs[c + 1] - hs[c - 1], dy = hs[c + n + 2] - hs[c - n - 2], l = Math.hypot(dx, 2 * GRID, dy);
+        pos[k * 3] = x; pos[k * 3 + 1] = hs[c]; pos[k * 3 + 2] = y; nrm[k * 3] = -dx / l; nrm[k * 3 + 1] = 2 * GRID / l; nrm[k * 3 + 2] = -dy / l;
+        uv[k * 2] = x / DESERT_TILE; uv[k * 2 + 1] = y / DESERT_TILE;
+        soil(x, y, col, k * 3);
+      }
+      if (j % 16 === 15) yield;
+    }
+    // A skirt hangs 4 m below each edge, so the seam with a coarser neighbour never shows the sky.
+    const idx = gridIndex(n, n), edge = [];
+    for (let i = 0; i < n; i++) edge.push(i, (n - 1) * n + i, i * n, i * n + n - 1);
+    edge.forEach((v, e) => {
+      const k = n * n + e;
+      pos.set([pos[v * 3], pos[v * 3 + 1] - 4, pos[v * 3 + 2]], k * 3); nrm.set(nrm.subarray(v * 3, v * 3 + 3), k * 3);
+      uv.set(uv.subarray(v * 2, v * 2 + 2), k * 2); col.set(col.subarray(v * 3, v * 3 + 3), k * 3);
+    });
+    for (let s = 0; s < 4; s++) for (let i = 0; i < n - 1; i++) {
+      const a = edge[i * 4 + s], b = edge[(i + 1) * 4 + s], a2 = n * n + i * 4 + s, b2 = n * n + (i + 1) * 4 + s;
+      idx.push(a, b, a2, b, b2, a2, a, a2, b, b, a2, b2);   // both windings: a few triangles, no culling question
+    }
+    const ground = new T.BufferGeometry();
+    ground.setAttribute('position', new T.BufferAttribute(pos, 3)); ground.setAttribute('normal', new T.BufferAttribute(nrm, 3));
+    ground.setAttribute('uv', new T.BufferAttribute(uv, 2)); ground.setAttribute('color', new T.BufferAttribute(col, 3)); ground.setIndex(idx);
+    const gm = new T.Mesh(ground, terrainMat);
+    gm.receiveShadow = true; gm.renderOrder = 1;   // after nearer opaque surfaces, so depth testing skips ground under roads
+    group.add(gm);
+    yield;
+
+    // Asphalt and its paint: five vertices across (gravel, edge, centre, edge, gravel) at each end of each quad.
+    const quads = roadQuads.get(key);
+    if (quads) {
+      const asphalt = new Batch(), lines = new Batch(), eU = NOMINAL_HALF / (NOMINAL_HALF + SHOULDER), tone = new T.Color();
+      for (let q = 0; q < quads.length; q += 2) {
+        const rd = roads[quads[q]], k = quads[q + 1], h = rd.half, b = asphalt.size, bias = rd.cls.bias;
+        // The asphalt takes every RIBBON_STRIDE-th quad (9 m); the paint keeps the 3 m steps its dashes need.
+        if (k % RIBBON_STRIDE === 0) for (const s of [k, Math.min(rd.n - 1, k + RIBBON_STRIDE)]) {
+          const t = 0.9 + 0.2 * fbm(s * ROAD_STEP / 45, 3.7 + quads[q] * 0.37, 3);
+          tone.setRGB(t, t, t);
+          for (const [o, u] of [[h + SHOULDER, 1], [h, eU], [0, 0], [-h, eU], [-h - SHOULDER, 1]])
+            asphalt.v(rd.x[s] + rd.nx[s] * o, rd.z[s] + bias - (Math.abs(o) > h ? 0.02 : 0), rd.y[s] + rd.ny[s] * o, tone, u, s * ROAD_STEP / ROAD_TILE);
+        }
+        if (k % RIBBON_STRIDE === 0) for (let a = 0; a < 4; a++) {
+          pushTri(asphalt.idx, asphalt.pos, b + a, b + a + 1, b + 5 + a, 0, 1, 0);
+          pushTri(asphalt.idx, asphalt.pos, b + a + 1, b + 6 + a, b + 5 + a, 0, 1, 0);
+        }
+        for (const [o, w, c, dashed] of rd.lines) {
+          if (dashed && k % 4) continue;
+          const lb = lines.size;
+          for (const s of [k, k + 1]) for (const side of [-1, 1]) {
+            const oo = o + side * w / 2;
+            lines.v(rd.x[s] + rd.nx[s] * oo, rd.z[s] + bias + 0.015, rd.y[s] + rd.ny[s] * oo, c);
+          }
+          pushTri(lines.idx, lines.pos, lb, lb + 1, lb + 2, 0, 1, 0); pushTri(lines.idx, lines.pos, lb + 1, lb + 3, lb + 2, 0, 1, 0);
+        }
+        if (q % 400 === 398) yield;
+      }
+      const am = asphalt.build(roadMat), lm = lines.build(markMat);
+      if (am) group.add(am);
+      if (lm) group.add(lm);
+      yield;
+    }
+
+    // Props: sagebrush and rabbitbrush (denser away from roads), rocks, and cottonwoods along the river. Merged, with
+    // soft shadow blobs stretched away from the sun.
+    const prop = { pos: [], nrm: [], col: [] }, blobs = { pos: [], uv: [], idx: [] }, rnd = xorshift(key * 7919 + 17);
+    const place = (shape, x, y, e, sx, sy, sz, turn, c) => {
+      const cs = Math.cos(turn), sn = Math.sin(turn), p = shape.pos, nr = shape.nrm;
+      for (let v = 0; v < p.length; v += 3) {
+        const lx = p[v] * sx, ly = p[v + 1] * sy, lz = p[v + 2] * sz, o = shape.occ[v / 3];
+        prop.pos.push(x + lx * cs - lz * sn, e + ly, y + lx * sn + lz * cs);
+        prop.nrm.push(nr[v] * cs - nr[v + 2] * sn, nr[v + 1], nr[v] * sn + nr[v + 2] * cs);
+        prop.col.push(c.r * o, c.g * o, c.b * o);
+      }
+    };
+    const blob = (x, y, r, h) => {
+      const run = h * runLen, half = r * 0.95 + run * 0.45, cx = x + sux * run * 0.45, cy = y + suy * run * 0.45, base = blobs.pos.length / 3;
+      for (const [a, b, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [-1, 1, 0, 1], [1, 1, 1, 1]]) {
+        const sx = cx + sux * a * half - suy * b * r * 0.9, sy = cy + suy * a * half + sux * b * r * 0.9;
+        blobs.pos.push(sx, sample(sx, sy).h + 0.06, sy); blobs.uv.push(u, v);
+      }
+      pushTri(blobs.idx, blobs.pos, base, base + 1, base + 2, 0, 1, 0); pushTri(blobs.idx, blobs.pos, base + 1, base + 3, base + 2, 0, 1, 0);
+    };
+    for (let y = y0, row = 0; y < y0 + CHUNK; y += VEG_CELL, row++) {
+      for (let x = x0; x < x0 + CHUNK; x += VEG_CELL) {
+        const px = x + rnd() * VEG_CELL, py = y + rnd() * VEG_CELL, g = sample(px, py), c = g.clear, river = g.river, e = g.h, roll = rnd();
+        if (c < VEG_CLEAR || river < 11) continue;
+        if (river < 36 && c > 8 && roll < 0.18) {   // cottonwoods on the banks
+          const h = 9 + 7 * rnd(), r = h * (0.3 + 0.08 * rnd()), turn = rnd() * 6.3;
+          place(trunk, px, py, e - 0.3, 1, h * 0.55, 1, turn, bark);
+          place(canopy, px, py, e + h * 0.62, r, r * 0.85, r, turn, leaf[Math.floor(rnd() * leaf.length)]);
+          blob(px, py, r * 0.8, h);
+        } else if (roll < (0.08 + 0.4 * smoothstep(VEG_CLEAR, 140, c) + (river < 60 ? 0.12 : 0)) * smoothstep(0.3, 0.62, fbm(px / 90, py / 90, 2))) {
+          const r = 0.55 + 0.75 * rnd(), h = r * (0.7 + 0.45 * rnd());
+          place(bush, px, py, e - 0.12 * h, r, h, r * (0.8 + 0.4 * rnd()), rnd() * 6.3, sage[Math.floor(rnd() * sage.length)]);
+          blob(px, py, r, h * 0.88);
+        } else if (c >= VEG_CLEAR + 1 && rnd() < 0.05 + 0.1 * smoothstep(40, 250, c)) {
+          const r = 0.25 + 1.1 * rnd() ** 3 * (0.5 + smoothstep(30, 200, c));
+          place(rockShape, px, py, e - 0.35 * r * 0.6, r, r * (0.45 + 0.3 * rnd()), r, rnd() * 6.3, stone[Math.floor(rnd() * stone.length)]);
+        }
+      }
+      if (row % 6 === 5) yield;
+    }
+    if (prop.pos.length) {
+      const g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(prop.pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(prop.nrm, 3));
+      g.setAttribute('color', new T.Float32BufferAttribute(prop.col, 3));
+      const m = new T.Mesh(g, propMat);
+      m.receiveShadow = true; group.add(m);
+    }
+    if (blobs.idx.length) { const m = mesh(blobs.pos, blobs.idx, shadeMat, { uv: blobs.uv }); m.renderOrder = -1; group.add(m); }
+    group.visible = false;
+    scene.add(group);
+    return group;
+  }
+
+  function runJob(budgetMs) {
+    const t = performance.now();
+    while (job) {
+      const r = job.next();
+      if (r.done) {
+        chunks.set(jobKey, r.value); built++; job = null;
+        buildMs += performance.now() - t;
+        refresh();
+        break;
+      }
+      if (performance.now() - t > budgetMs) { buildMs += performance.now() - t; return; }
+    }
+  }
+  function startNext() {
+    while (!job && queue.length) {
+      const k = queue.shift();
+      if (!chunks.has(k)) { job = chunkJob(k); jobKey = k; }
+    }
+  }
+  // Chunks within NEAR of the camera's chunk are drawn in detail; those within PREFETCH are built ahead; past KEEP
+  // they are freed.
+  function plan() {
+    queue.length = 0;
+    for (let r = 0; r <= PREFETCH; r++) for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r || i < 0 || j < 0 || i >= NCX || j >= NCY) continue;
+      const k = j * NCX + i;
+      if (!chunks.has(k) && k !== jobKey) queue.push(k);
+    }
+    for (const [k, g] of chunks) {
+      const i = k % NCX, j = (k - i) / NCX;
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) > KEEP) {
+        scene.remove(g); g.traverse(o => o.geometry?.dispose()); chunks.delete(k);
+      }
+    }
+    refresh();
+  }
+  function refresh() {
+    let changed = false;
+    for (const [k, g] of chunks) {
+      const i = k % NCX, j = (k - i) / NCX, on = Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= NEAR;
+      g.visible = on;
+      if (on !== active.has(k)) { changed = true; if (on) active.add(k); else active.delete(k); }
+    }
+    for (const k of active) if (!chunks.has(k)) { active.delete(k); changed = true; }
+    if (changed) { farTerrain.exclude(active); farRoads.exclude(active); }
+  }
+  // budgetMs: how long this frame may spend building; a probe passes Infinity to settle the streaming at once.
+  function update(p, budgetMs = JOB_MS) {
+    if (!texturesStarted) { texturesStarted = true; idle(paintNext); }
+    const i = Math.floor((p.x - bx0) / CHUNK), j = Math.floor((p.z - by0) / CHUNK);
+    if (i !== ci || j !== cj) { ci = i; cj = j; plan(); }
+    for (;;) { startNext(); if (!job) break; runJob(budgetMs); if (budgetMs !== Infinity) break; }
+  }
+
+  // The start chunk is built now, so the first frame already stands on detailed ground; its neighbours stream in over
+  // the next frames, behind the start sheet.
+  ci = Math.floor((start[0] - bx0) / CHUNK); cj = Math.floor((start[1] - by0) / CHUNK);
+  plan(); startNext(); runJob(Infinity);
+  performance.measure('world:build', { start: t2, detail: { shadowType: renderer.shadowMap.type, shadowMap: tier.shadow, chunks: built, chunkMs: buildMs } });
 
   // ---- Sun shadow box on the rig ----
   const box = new T.Box3(), centre = new T.Vector3(), size = new T.Vector3(), cam = sun.shadow.camera;
@@ -848,7 +1204,30 @@ export function buildWorld(scene, renderer, tier) {
     sun.target.position.copy(centre);
     sun.position.copy(centre).addScaledVector(SUN_DIR, SHADOW_DISTANCE);
   }
-  return { materials: MATERIALS, follow };
+  return { materials: MATERIALS, follow, update, heightAt, far: VIEW_FAR, obstacles, stats: () => ({ chunks: chunks.size, active: active.size, built, buildMs, queued: queue.length + (job ? 1 : 0) }) };
+}
+
+// Road class: one-way carriageways (ids ending -eb, -wb, -nb, -sb, ...) and ramps get lane paint; the surface bias
+// layers overlapping ribbons (highway over ramp over street over yard road) so junctions do not flicker.
+function roadClass(r) {
+  const ramp = /ramp/i.test(r.name), divided = /-(n|s|e|w|nw|ne|sw|se)b(-\d+)?$/.test(r.id), yard = r.name === 'Yard road';
+  const highway = !ramp && (r.name === 'I-80' || r.name === 'USA Parkway');
+  return { ramp, yard, oneWay: ramp || divided, bias: highway ? 0.09 : ramp ? 0.075 : yard ? 0.045 : 0.06 };
+}
+// Painted lines as [offset left of centre, width, colour, dashed]. One-way: a yellow left edge, white right edge and
+// dashed white lanes (3 m dashes every 12 m). Two-way streets: a double yellow centre and white edges. Yard roads: none.
+const LINE_WHITE = new T.Color('#dcdad2'), LINE_YELLOW = new T.Color('#d8a93c');
+function roadLines(r, cls) {
+  const h = r.width / 2, out = [];
+  if (cls.yard) return out;
+  if (cls.oneWay) {
+    const lanes = Math.max(1, Math.min(3, Math.floor((r.width - 1) / LANE))), inner = clamp((r.width - lanes * LANE) / 3, 0.3, 1.2), l = h - inner;
+    out.push([l, LINE, LINE_YELLOW, false], [l - lanes * LANE, LINE, LINE_WHITE, false]);
+    for (let k = 1; k < lanes; k++) out.push([l - k * LANE, LINE, LINE_WHITE, true]);
+  } else if (r.width >= 7) {
+    out.push([0.15, 0.12, LINE_YELLOW, false], [-0.15, 0.12, LINE_YELLOW, false], [h - 0.3, LINE, LINE_WHITE, false], [-(h - 0.3), LINE, LINE_WHITE, false]);
+  }
+  return out;
 }
 
 // Andrew's monotone chain: convex hull of [[x, y]] points.
