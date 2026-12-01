@@ -83,58 +83,6 @@
   @media (orientation: portrait) { #rotate { display: flex; } }
   @media (display-mode: standalone), (display-mode: fullscreen) { .tip { display: none; } }
 
-  #cockpit { position: absolute; inset: 0; display: none; pointer-events: none;
-    --gut: calc(max(12px, env(safe-area-inset-bottom)) + clamp(92px, 18vh, 168px));
-    --wheelS: clamp(170px, 44vh, 340px); }
-  body[data-view="cab"] #cockpit { display: block; }
-  #cockpit .roof { position: absolute; inset-inline: 0; inset-block-start: 0; block-size: clamp(26px, 7.5vh, 72px);
-    border-radius: 0 0 38% 38% / 0 0 34% 34%; background: linear-gradient(174deg, oklch(0.58 0.018 84), oklch(0.72 0.014 84) 60%, oklch(0.49 0.016 248));
-    box-shadow: 0 2px 0 oklch(0.28 0.018 247); }
-  #cockpit .roof::after { content: ''; position: absolute; inset-block-start: 94%; inset-inline: 0; margin-inline: auto;
-    inline-size: clamp(38px, 6vw, 80px); block-size: 76%; border-radius: 2px 2px 8px 8px;
-    background: linear-gradient(oklch(0.35 0.016 248), oklch(0.22 0.014 248)); }
-  #cockpit .pillar { position: absolute; inset-block: 0 17%; inline-size: clamp(34px, 7.5vw, 104px);
-    clip-path: polygon(58% 0, 100% 0, 35% 100%, 0 100%, 0 87%);
-    background: linear-gradient(105deg, oklch(0.40 0.017 248) 28%, oklch(0.63 0.015 84) 61%, oklch(0.28 0.015 248) 68%); }
-  #cockpit .pillar.left { left: 0; }
-  #cockpit .pillar.right { right: 0; transform: scaleX(-1); }
-  #cockpit .dash { position: absolute; inset-inline: -8%; inset-block-end: -6%; block-size: 35%;
-    border-radius: 38% 38% 0 0 / 16% 16% 0 0;
-    background: linear-gradient(oklch(0.31 0.018 251), oklch(0.19 0.015 252) 32%, oklch(0.15 0.01 252));
-    box-shadow: inset 0 2px 0 oklch(0.51 0.018 250), 0 -6px 24px oklch(0.13 0.011 250 / .32); }
-  #cockpit .dash::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: 12%; block-size: 13%;
-    background: repeating-linear-gradient(90deg, oklch(0.20 0.015 248) 0 2px, oklch(0.28 0.018 248) 2px 4px); }
-  #cockpit .column { position: absolute; left: 50%; bottom: 0; width: calc(var(--wheelS) * .42); height: calc(var(--wheelS) * .2);
-    margin-left: calc(var(--wheelS) * -.21); border-radius: 24px 24px 0 0; background: linear-gradient(oklch(0.22 0.015 260), oklch(0.14 0.01 260)); }
-  #cabWheel { position: absolute; left: 50%; bottom: calc(var(--wheelS) * -.26); width: var(--wheelS); aspect-ratio: 1;
-    margin-left: calc(var(--wheelS) / -2); filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .45)); will-change: transform; }
-  #cabWheel svg { display: block; width: 100%; height: 100%; }
-  .screens { position: absolute; inset-inline: 0; bottom: var(--gut); display: flex; justify-content: center; gap: calc(var(--wheelS) + 24px); }
-  .cab-screen { width: clamp(176px, 26vw, 360px); height: clamp(92px, 22vh, 210px); padding: 10px 12px; border-radius: 12px; position: relative;
-    background: linear-gradient(180deg, oklch(0.20 0.015 260), oklch(0.14 0.01 260)); border: 1px solid rgba(255, 255, 255, .09);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .05); }
-  .cab-screen::after { content: ""; position: absolute; left: 30%; right: 30%; top: 100%; height: clamp(8px, 2vh, 16px);
-    background: oklch(0.13 0.01 260); border-radius: 0 0 6px 6px; }
-  #cluster { transform: perspective(900px) rotateY(7deg); transform-origin: right center; }
-  #navScreen { transform: perspective(900px) rotateY(-7deg); transform-origin: left center; display: flex; flex-direction: column; }
-  .cs-speed { display: flex; align-items: baseline; gap: 8px; }
-  .cs-speed b { font-size: clamp(26px, 7.5vh, 46px); line-height: 1; font-variant-numeric: tabular-nums; }
-  .cs-speed span { color: var(--dim); font-size: clamp(10px, 1.8vh, 13px); text-transform: uppercase; letter-spacing: .05em; }
-  .cs-speed em { margin-inline-start: auto; font-style: normal; font-weight: 800; font-size: clamp(15px, 3.2vh, 24px); }
-  .cs-speed em.r { color: var(--red); }
-  #regen { color: var(--ok); font-weight: 700; }
-  .cs-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: clamp(11px, 2.4vh, 16px); font-variant-numeric: tabular-nums; }
-  .cs-row small { color: var(--dim); font-size: .8em; text-transform: uppercase; letter-spacing: .04em; }
-  .cs-row .battery { width: 32px; height: 12px; }
-  .cs-row .push { margin-inline-start: auto; }
-  #map { flex: 1; min-height: 0; width: 100%; }
-  #mapRoad { stroke: oklch(0.62 0.03 250); }
-  #mapGate { fill: oklch(0.72 0.12 200); }
-  #mapDock { fill: var(--ok); }
-  #mapGoal { fill: none; stroke: var(--ok); stroke-width: 2; }
-  #mapTruck { fill: var(--ink); stroke: #0b0d10; stroke-width: .8; }
-  #mapInfo { color: var(--dim); font-size: clamp(10px, 2vh, 13px); text-align: center; white-space: nowrap; overflow: hidden; }
-
   body[data-view="cab"] :is(.speed, .stats) { display: none; }
   body[data-view="cab"] .steer { height: 72px; width: min(32vw, 300px); }
   body[data-view="cab"] .knob { top: 2px; }
@@ -157,41 +105,6 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-
-<div id="cockpit">
-  <div class="roof" aria-hidden="true"></div>
-  <div class="pillar left" aria-hidden="true"></div>
-  <div class="pillar right" aria-hidden="true"></div>
-  <div class="dash" aria-hidden="true"></div>
-  <div class="column" aria-hidden="true"></div>
-  <div id="cabWheel" aria-hidden="true"><svg viewBox="0 0 100 100">
-    <defs><linearGradient id="wheel-rim" x2=".7" y2="1"><stop stop-color="oklch(0.33 0.015 248)"/><stop offset="1" stop-color="oklch(0.17 0.012 248)"/></linearGradient></defs>
-    <path d="M11 42 39 45 61 45 89 42 89 54 65 58 58 64 56 89 44 89 42 64 35 58 11 54Z" fill="oklch(0.32 0.014 248)"/>
-    <path d="M44 64 56 64 53 87 47 87Z" fill="oklch(0.22 0.012 248)"/>
-    <circle cx="50" cy="50" r="43" fill="none" stroke="url(#wheel-rim)" stroke-width="9"/>
-    <path d="M37 40 Q50 37 63 40 Q67 41 66 47 L63 57 Q62 62 55 63 H45 Q38 62 37 57 L34 47 Q33 41 37 40Z" fill="oklch(0.25 0.012 248)" stroke="oklch(0.36 0.014 248)" stroke-width=".7"/>
-    <path d="M24 47h4m44 0h4" stroke="oklch(0.68 0.013 250)" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="50" y="52.5" text-anchor="middle" font-size="5" letter-spacing="1" fill="oklch(0.70 0.01 248)" font-family="inherit">TESLA</text>
-  </svg></div>
-  <div class="screens">
-    <div class="cab-screen" id="cluster" role="group" aria-label="Driving instruments">
-      <div class="cs-speed"><b id="cspd">0</b><span>mph</span><span id="regen" hidden>Regen</span><em id="cgear">D</em></div>
-      <div class="cs-row"><span class="battery"><i id="cbatt"></i></span><b id="cbattPct">100%</b><b class="push" id="cpwr">0 kW</b></div>
-      <div class="cs-row"><small>Avg</small><b id="ceff">–</b><small class="push">Cargo</small><b id="ccargo">–</b></div>
-    </div>
-    <div class="cab-screen" id="navScreen" role="group" aria-label="Route map">
-      <svg id="map" viewBox="0 0 240 120" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Route overview">
-        <polyline id="mapRoad" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <g id="mapBays"></g>
-        <circle id="mapGate" r="3"/>
-        <circle id="mapDock" r="3.5"/>
-        <circle id="mapGoal" r="5"/>
-        <path id="mapTruck" d="M7 0 L-5 4.5 L-2.5 0 L-5 -4.5 Z"/>
-      </svg>
-      <div id="mapInfo"></div>
-    </div>
-  </div>
-</div>
 
 <div class="hud">
   <div class="card speed"><b id="spd">0</b><small>mph</small><span class="gear" id="gearLabel">D</span></div>
@@ -243,10 +156,12 @@
 <div class="overlay" id="rotate"><div class="sheet"><h1>Rotate your phone</h1><p>Tesla Semi Sim plays in landscape.</p></div></div>
 
 <script src="sim.js"></script>
+<script src="map.js"></script>   <!-- cab nav screen -->
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
 import * as T from 'three';
 import { buildWorld } from './world.js';
+import { buildCab } from './cab.js';
 const { WORLD, PARAMS, LOADS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
@@ -262,24 +177,6 @@ const fullMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 const best = k => { try { return +localStorage['semi-best-' + k] || 0; } catch { return 0; } };
 const route = WORLD.roads[0].pts.slice(1).concat([WORLD.gate, [WORLD.dock.x, WORLD.dock.y + 25]]);
 const snap = st => ({ x: st.x, y: st.y, th: st.th, psi: st.psi, kx: st.kx, ky: st.ky, kpsi: st.kpsi, coupled: st.coupled });
-
-const mapToSvg = (() => {
-  const pad = 10, pts = [...WORLD.roads[0].pts, WORLD.gate, [WORLD.dock.x, WORLD.dock.y]];
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const k = Math.min((240 - 2 * pad) / (x1 - x0), (120 - 2 * pad) / (y1 - y0));
-  const ox = pad + (240 - 2 * pad - (x1 - x0) * k) / 2, oy = pad + (120 - 2 * pad - (y1 - y0) * k) / 2;
-  return p => [ox + (p[0] - x0) * k, 120 - oy - (p[1] - y0) * k];
-})();
-{
-  const at = (el, p) => { const [x, y] = mapToSvg(p); el.setAttribute('cx', x); el.setAttribute('cy', y); };
-  $('mapRoad').setAttribute('points', WORLD.roads[0].pts.map(p => mapToSvg(p).map(n => n.toFixed(1)).join(',')).join(' '));
-  at($('mapGate'), WORLD.gate); at($('mapDock'), [WORLD.dock.x, WORLD.dock.y]);
-  $('mapBays').innerHTML = WORLD.bays.map(x => {
-    const [bx, by] = mapToSvg([x, WORLD.dock.y]);
-    return `<rect x="${(bx - 4).toFixed(1)}" y="${(by - 3).toFixed(1)}" width="8" height="6" rx="1.5" fill="${x === WORLD.dock.x ? 'var(--ok)' : 'oklch(0.45 0.02 260)'}"/>`;
-  }).join('');
-}
 
 // ---------- Input ----------
 const input = { steer: 0, throttle: 0, brake: 0 };
@@ -567,12 +464,19 @@ const cab = new T.Mesh(new T.ExtrudeGeometry(new T.Shape(profile.map(p => new T.
 cab.castShadow = true; body.add(cab);
 const shield = block(0.06, 1.6, P.width - 0.3, GLASS, 0, 0, 0, body);
 shield.position.set(F - 1.03, 3.11, 0); shield.rotation.z = Math.atan2(0.9, 1.6);
-block(1.5, 0.8, P.width + 0.04, GLASS, 3.75, 2.75, 0, body);                                                // side windows
+const sideWin = block(1.5, 0.8, P.width + 0.04, GLASS, 3.75, 2.75, 0, body);                                // side windows
 block(0.06, 0.1, P.width - 0.3, mat('#ffffff', { emissive: '#ffffff' }), F, 1.25, 0, body);                 // light bar
 block(0.06, 0.15, 1.9, lamp, F - P.tractorLength, 0.85, 0, body);
 const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
+// ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
+const cabInt = buildCab(T, { params: P, map: window.GameMap });
+cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
+const extCab = [cab, shield, sideWin];
+// nav feed for the right screen. Missions integration: return { route: Missions.route(run), target: objective target, dest: objective text }.
+let navFeed = () => ({ route: null, target: goal, dest: PHASE_LABEL[s.phase] || '' });
+// ---- /cab.js wiring ----
 
 const beacon = new T.Mesh(new T.CylinderGeometry(1.6, 1.6, 40, 24, 1, true),
   new T.MeshBasicMaterial({ color: '#3ddc84', transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false, fog: false }));
@@ -584,9 +488,23 @@ function lerpState(a, b, t) {
 }
 
 // Cameras cut between views and ease within one. upAng is the heading that points up the screen, for the HUD arrow.
-let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '';
+// Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
+// Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
+let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0;
+const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0 }, shake = { x: 0 };
+const spring = (o, target, w, z, dt) => {
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (let i = 0; i < n; i++) { o.v += (-w * w * (o.x - target) - 2 * z * w * o.v) * h; o.x += o.v * h; }
+};
+// Vertical FOV in degrees, narrowed so the horizontal FOV never exceeds hMax: ultrawide phones keep a 16:9 view.
+function setFov(vDeg, hMaxDeg, near) {
+  const vMax = 2 * Math.atan(Math.tan(hMaxDeg * Math.PI / 360) / cam.aspect) * 180 / Math.PI, f = Math.min(vDeg, vMax);
+  if (Math.abs(cam.fov - f) > 0.01 || cam.near !== near) { cam.fov = f; cam.near = near; cam.updateProjectionMatrix(); }
+}
+const _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), CAM_FWD = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -Math.PI / 2);
 function render(v, dt) {
-  const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st);
+  const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st), calm = !fullMotion.matches;
+  clock += dt;
   place(tractor, v.x, v.y, v.th, P.wheelbase);
   if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle);
   front.forEach(w => { w.rotation.y = -s.delta; });
@@ -595,31 +513,46 @@ function render(v, dt) {
   lamp.emissiveIntensity = input.brake > 0 ? 3 : 0.4;
 
   const view = !running ? 'Orbit' : s.gear < 0 ? 'Top' : CAMS[camMode], cut = view !== lastView;
-  if (cut) { document.body.dataset.view = view.toLowerCase(); $('cam').textContent = view === 'Top' && s.gear < 0 ? 'TOP' : CAMS[camMode].toUpperCase(); }
-  tractor.visible = view !== 'Cab';
-  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y);
+  if (cut) {
+    document.body.dataset.view = view.toLowerCase(); $('cam').textContent = view === 'Top' && s.gear < 0 ? 'TOP' : CAMS[camMode].toUpperCase();
+    const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
+  }
+  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);
   lastView = view;
   if (view === 'Top') {   // looks straight down with the direction of travel up the screen
-    const back = s.gear < 0, a = back ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
-    const [cx, cy] = !back ? [v.x, v.y] : v.coupled ? Sim.trailerRear(st) : [hx, hy];
+    const rev = s.gear < 0, a = rev ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
+    const [cx, cy] = !rev ? [v.x, v.y] : v.coupled ? Sim.trailerRear(st) : [hx, hy];
     upAng = topAng = cut ? a : topAng + wrap(a - topAng) * k;
     const ux = Math.cos(topAng), uy = Math.sin(topAng), lx = cx + ux * 6, ly = cy + uy * 6;
+    setFov(50, 180, 1);
     cam.up.set(ux, 0, uy); cam.position.set(lx, elev(cx, cy) + 48 + sp * 2, ly); cam.lookAt(lx, 0, ly);
   } else if (view === 'Cab') {
-    const wheelTravel = fullMotion.matches ? 900 : 150; // Degrees from center: roughly five turns lock to lock.
-    $('cabWheel').style.transform = `rotate(${(s.delta / P.maxSteer * wheelTravel).toFixed(1)}deg)`;
-    const pitch = fullMotion.matches ? clamp(body.rotation.z * 0.65, -0.016, 0.016) : 0;
-    const roll = fullMotion.matches ? clamp(body.rotation.x * 0.45, -0.012, 0.012) : 0;
+    cabInt.wheel(s.delta / P.maxSteer * (calm ? 150 : 900) * Math.PI / 180);   // about five turns lock to lock
+    cabInt.update(s, dt, navFeed());
+    // head motion: low-passed, tiny, opposite the acceleration; road texture shake from speed, rough ground and bumps
+    const hk = 1 - Math.exp(-dt * 7), m = calm ? 0 : 1;
+    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.02);
+    const amp = ((sp > 0.5 ? 0.0012 + sp * 0.00006 + (s.offRoad ? 0.004 : 0) : 0) + shake.x) * m;
+    head.z += (clamp(-s.latAccel * 0.0045, -0.06, 0.06) * m - head.z) * hk;
+    head.x += (clamp(-s.accel * 0.004, -0.05, 0.05) * m - head.x) * hk;
+    head.p += (clamp(-s.accel * 0.0025, -0.012, 0.012) * m - head.p) * hk;
+    head.r += (clamp(-s.latAccel * 0.0016, -0.012, 0.012) * m - head.r) * hk;
+    const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
+    body.updateWorldMatrix(true, false);
+    cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(head.p + sy * 0.3, 0, head.r + sr)));
     upAng = v.th;
-    cam.up.set(-fy * roll, 1, fx * roll);
-    cam.position.set(v.x + fx * 4.9, e + 3.05, v.y + fy * 4.9);
-    cam.lookAt(v.x + fx * 40, elev(v.x + fx * 40, v.y + fy * 40) + 1.5 + 35 * pitch, v.y + fy * 40);
+    setFov(66 + (calm ? 0 : pace * 3), 100, 0.3);
   } else {
+    // chase: the camera heading eases toward the truck's; the offset springs back and up, with surge lag
     orbit = running ? 0 : orbit + dt * 0.15;
     camYaw = cut && running ? v.th : camYaw + wrap(v.th - camYaw) * k / 2;
     upAng = camYaw + orbit;
-    const d = (v.coupled ? 27 : 13) + sp * 0.25;
-    cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * d, e + (v.coupled ? 10 : 5.5), v.y - Math.sin(upAng) * d);
+    const dBack = (v.coupled ? 27 : 13) + sp * 0.25 + (calm ? 0 : clamp(s.accel * 0.35, -2, 2)), dUp = v.coupled ? 10 : 5.5;
+    if (cut) { back.x = dBack; back.v = 0; rise.x = dUp; rise.v = 0; }
+    const w = calm ? 12 : 4.5; spring(back, dBack, w, 0.9, dt); spring(rise, dUp, w, 0.9, dt);
+    setFov(55 + (calm ? 0 : pace * 8), 90, 1);
+    cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * back.x, e + rise.x, v.y - Math.sin(upAng) * back.x);
     cam.lookAt(v.x + fx * 6, e + 2.5, v.y + fy * 6);
   }
   world.follow(tractor, trailer);
@@ -656,20 +589,6 @@ function hud() {
   const dist = Math.hypot(tx - s.x, ty - s.y);
   $('obj').textContent = `${text}${s.phase === 'deliver' ? ` · ${(dist / 1609.344 * 5280 | 0).toLocaleString()} ft` : ''} · ${fmtTime(s.time)}`;
   $('arrow').style.transform = `rotate(${Math.atan2(ty - s.y, tx - s.x) - upAng}rad)`;
-  $('cspd').textContent = Math.round(Math.abs(s.v) / MPH);
-  $('cbattPct').textContent = pct.toFixed(1) + '%';
-  $('cbatt').style.width = `calc(${pct}% - 2px)`;
-  $('cpwr').textContent = $('pwr').textContent;
-  $('cpwr').style.color = kw < 0 ? 'var(--ok)' : '';
-  $('regen').hidden = kw >= -1;
-  $('ceff').textContent = $('eff').textContent;
-  $('ccargo').textContent = $('cargo').textContent;
-  $('cgear').textContent = s.gear < 0 ? 'R' : 'D';
-  $('cgear').classList.toggle('r', s.gear < 0);
-  const [mx, my] = mapToSvg([s.x, s.y]), [gx, gy] = mapToSvg(goal);
-  $('mapTruck').setAttribute('transform', `translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${(-s.th * 180 / Math.PI).toFixed(1)})`);
-  $('mapGoal').setAttribute('cx', gx); $('mapGoal').setAttribute('cy', gy);
-  $('mapInfo').textContent = `${PHASE_LABEL[s.phase] || ''} · ${dist >= 1609.344 ? (dist / 1609.344).toFixed(1) + ' mi' : Math.round(dist) + ' m'}`;
 }
 
 function handleEvents() {
