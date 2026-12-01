@@ -4,6 +4,14 @@ Tesla Semi Sim is a landscape 3D phone game, played in the browser, where you co
 
 **Play:** https://tesla-semi-sim.vercel.app
 
+![A white electric semi drives down a desert road in the chase view.](assets/brand/readme/hero.gif)
+
+| Career board | Cab view | Chase view |
+| --- | --- | --- |
+| ![Career board with the first mission brief.](assets/brand/readme/career.png) | ![Inside the cab with the speed and map screens.](assets/brand/readme/cab.png) | ![The chase camera behind the trailer.](assets/brand/readme/chase.png) |
+
+Fan-made. Not affiliated with or endorsed by Tesla, Inc. Names appear as plain text only.
+
 ## Run
 
 Run `python3 -m http.server` and browse to `http://localhost:8000`. The game is an ES module, so opening `index.html` straight from disk does not work. Add `?debug=1` to show frame time, pixel ratio, draw calls and triangles.
@@ -17,6 +25,10 @@ Sound starts when you tap **Start shift**. Use **SND** or **M** to turn it on or
 ## Host on Vercel
 
 The Vercel project is `tesla-semi-sim`. `vercel.json` runs `scripts/project/build` and serves `dist/`. The build copies only the game assets, so project instructions and tests are not public web files. No package install or framework is required. Run `make build` to check the package locally. The deployed game installs a service worker, so it launches from the home screen without network, and `vercel.json` sets a strict Content-Security-Policy. If you edit the import map in `index.html`, the build prints the new hash to put in `vercel.json`.
+
+## Brand assets
+
+`assets/brand/` holds the app icons (180, 192 and 512 px plus a maskable 512), iOS launch images, and the 1200 x 630 share image. All come from renders of the game scene; none contains a logo. `assets/brand/readme/` holds the README media and is left out of the build. The images were captured in headless Chromium with SwiftShader, so the speeds in the hero clip reflect its slow frames, not real driving.
 
 ## Controls
 

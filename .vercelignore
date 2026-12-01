@@ -1,7 +1,6 @@
 *
 !index.html
 !*.js
-!icon.png
 !manifest.webmanifest
 !vercel.json
 !vendor
