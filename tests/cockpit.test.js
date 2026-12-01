@@ -145,6 +145,14 @@ async function main() {
     assert.equal(await js('lastView'), 'Cab', 'A new shift must start in the inside POV.');
     assert.equal(await js("ui.screen"), 'drive', 'Drive starts the mission.');
     assert(await js('cabInt.group.visible && cabInt.screens.length === 2'), 'Cab has two screens.');
+    // The board starts the real first mission: the rig spawns on its start slot, the HUD shows the objective,
+    // the cab nav reads the mission route, and the parked Semis world.js draws are the ones that collide.
+    assert(await js(`(() => { const sl = GameMap.slots.find(x => x.id === 'validation-start');
+      return Math.hypot(s.x - sl.x, s.y - sl.y) < 2; })()`), 'Mission 1 spawns at its start slot.');
+    await until(`(() => { const n = navFeed(), o = $('obj').textContent;
+      return n.route?.length > 1 && n.target && n.dest && o.includes(n.dest.slice(0, 12)); })()`);
+    assert(await js(`world.obstacles === Missions.world(GameMap).parked && world.obstacles.length > 0`),
+      'Parked Semis must be drawn from the collision world.');
 
     // A right turn turns the wheel clockwise as the driver sees it: negative about the normal facing the driver.
     await key('keyDown', 'd');
@@ -197,6 +205,10 @@ async function main() {
     await until("ui.screen === 'pause' && !running");
     await js("$('resume').click()");
     await until("ui.screen === 'drive' && running && lastView === 'Cab'");
+    assert(await js(`(() => { dispatchEvent(new Event('pagehide'));
+      const r = Missions.restore(localStorage.getItem('semi.run.v1'), GameMap);
+      return Missions.result(r).id === 'validation' && Math.hypot(r.s.x - s.x, r.s.y - s.y) < 1; })()`),
+      'Leaving the page saves the run in progress where it stands.');
 
     const pads = await js(`['steer', 'accel'].map((id, i) => {
       const r = document.getElementById(id).getBoundingClientRect();

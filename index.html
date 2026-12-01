@@ -802,7 +802,7 @@ resize();
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
   lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch },
-  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt } });
+  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt }, navFeed: { get: () => navFeed } });
 // Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
 // so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
 await renderer.compileAsync(scene, cam);
