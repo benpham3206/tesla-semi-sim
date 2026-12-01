@@ -55,11 +55,11 @@ Work paused at the owner's request. Everything finished is on `claude/tender-gau
 
 World, cab, audio, career UI, offline/CSP and the logic stream (`missions.js`, `sim.js` world v2) are merged and wired. The board starts real missions at their start slots. The HUD, cab nav, results, saves and audio cues read the `missions.js` contract. The mission bot is now `tests/missions.test.js` and runs in `make test`.
 
-Defect found at integration: the browser added parked Semis to the collision world, but the bot drove without them. With them, missions 6, 8 and 9 crashed 4 s after the start and never finished, and mission 7 hit a neighbour. Each outbound slot had a parked Semi 4.2 m away. Rigs leave the row turning right, and a Semi left 12.6 m away on that side was still hit. `missions.js` now places the parked Semis in `Missions.world`, keeping clear of every slot (12 m, 17 m on the exit side). `world.js` draws that list. One parked Semi remains, at the north end of the row.
+Defect found at integration: the browser added parked Semis to the collision world, but the bot drove without them. With them, missions 6, 8 and 9 crashed 4 s after the start and never finished, and mission 7 hit a neighbour. Each outbound slot had a parked Semi 4.2 m away. Rigs leave the row turning right, and a Semi left 12.6 m away on that side was still hit. `missions.js` now places the parked Semis in `Missions.world`, keeping clear of every slot (12 m, 17 m on the exit side). `world.js` draws that list. The outbound bench is 40 m longer at each end and carries 18 spare stalls (`kind: 'spare'`, generated in `tools/build-map.mjs`, none used by a mission); `missions.js` parks a Semi on each.
 
 ### What remains
 
-- The outbound row looks emptier now. Dressing it again needs the map to have spare stalls that no mission uses.
+- The middle of the outbound bench, where the mission rows stand, is still empty of parked Semis: rigs sweep it.
 - Release bar in `docs/plan.md`: real devices, iOS Safari offline, frame time on hardware, and the audio pass to the owner's bar.
 - Nobody has played a whole mission by hand in the browser. Only the bot has completed them, in Node.
 
