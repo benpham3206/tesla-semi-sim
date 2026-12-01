@@ -1,10 +1,19 @@
 {
+  "id": "./",
   "name": "Tesla Semi Sim",
   "short_name": "Semi Sim",
-  "start_url": ".",
+  "description": "A fan-made Tesla Semi delivery game. Couple a trailer, manage speed and battery on the climb, and back into the dock. Not affiliated with or endorsed by Tesla, Inc.",
+  "lang": "en-US",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#0b0d10",
   "theme_color": "#0b0d10",
-  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }]
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
 }

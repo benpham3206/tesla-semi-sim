@@ -60,6 +60,7 @@ Work paused at the owner's request. Everything finished is on `claude/tender-gau
 | `node tests/sim.test.js` | Pass: 0–60 mph in 21.1 s; 1.70 kWh/mi; loaded 50–0 mph in 55 m |
 | `node tests/cockpit.test.js` | Pass at d956e40 (58 s under software rendering) |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
+| Offline install and CSP | Built `dist/` served locally with the `vercel.json` headers in headless Chrome; server stopped and network offline, then reload | Zero CSP violations; an injected inline script is blocked; all shipped files precached; offline reload plays; manifest has no errors or installability errors; `node tests/cockpit.test.js` passes against source and against `dist/`. Not yet checked on iOS Safari |
 | Real devices | Not yet checked |
 
 ## References

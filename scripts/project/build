@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mkdir -p dist/vendor/three/addons/objects dist/vendor/three/addons/utils
-cp index.html sim.js world.js audio.js manifest.webmanifest icon.png dist/
-mkdir -p dist/assets/audio && cp assets/audio/*.m4a assets/audio/loops.json assets/audio/CREDITS.md dist/assets/audio/
-cp vendor/three/three.module.min.js vendor/three/three.core.min.js vendor/three/LICENSE dist/vendor/three/
-cp vendor/three/addons/objects/Sky.js dist/vendor/three/addons/objects/
-cp vendor/three/addons/utils/BufferGeometryUtils.js dist/vendor/three/addons/utils/
+# Ship only the game: the page, every root module, Three.js and any assets. Modules come and go with the game,
+# so the copy takes whatever exists; build.mjs then precaches exactly what landed in dist/.
+rm -rf dist
+mkdir -p dist/vendor
+cp index.html manifest.webmanifest icon.png ./*.js dist/
+cp -R vendor/three dist/vendor/
+if [[ -d assets ]]; then cp -R assets dist/; fi
+node scripts/project/build.mjs dist
