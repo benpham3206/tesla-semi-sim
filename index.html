@@ -247,6 +247,7 @@
 <script type="module">
 import * as T from 'three';
 import { buildWorld } from './world.js';
+import { createAudio } from './audio.js';
 const { WORLD, PARAMS, LOADS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
@@ -366,136 +367,9 @@ function toast(msg, ms = 2200) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// ---------- Audio: original synthesis, using the live drive state ----------
-const CAB_CUES = {
-  shift: { length: 0.07, from: 980, to: 360, level: 0.18 },
-  coupled: { length: 0.24, from: 920, to: 175, level: 0.52 },
-  impact: { length: 0.24, from: 530, to: 130, level: 0.48 },
-  air: { length: 0.21, from: 2050, to: 710, level: 0.24 },
-};
-const audio = {
-  ctx: null, on: true, audible: false, nextMix: 0, reverseSince: null, nextImpact: 0, brakeHeld: false,
-  get canPlay() { return this.on && running && !portrait.matches && !document.hidden; },
-  unlock() {
-    if (!this.canPlay) return;
-    if (!this.ctx || this.ctx.state === 'closed') {
-      this.quiet();
-      this.nextImpact = 0;
-      try {
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) return this.unavailable();
-        const c = this.ctx = new Context();
-        this.master = c.createGain(); this.master.gain.value = 0;
-        // ponytail: one mono cabin filter; tune separate source curves if measured recordings become available.
-        this.cabFilter = c.createBiquadFilter(); this.cabFilter.frequency.value = 2200; this.cabFilter.Q.value = 0;
-        this.cabFilter.connect(this.master).connect(c.destination);
-        const voice = (source, type, hz) => {
-          const filter = c.createBiquadFilter(), amp = c.createGain();
-          filter.type = type; filter.frequency.value = hz; filter.Q.value = 0.7;
-          amp.gain.value = 0;
-          source.connect(filter).connect(amp).connect(this.cabFilter);
-          return { filter, level: amp.gain };
-        };
-        const oscillator = (type, hz) => {
-          const source = c.createOscillator(); source.type = type; source.frequency.value = hz;
-          source.start();
-          return source;
-        };
-        this.fundamental = oscillator('sine', 88);
-        this.harmonic = oscillator('triangle', 176);
-        this.motor = voice(this.fundamental, 'lowpass', 1100);
-        this.whine = voice(this.harmonic, 'lowpass', 1500);
-        this.reverse = voice(oscillator('triangle', 825), 'lowpass', 1800);
-        this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-        const samples = this.noise.getChannelData(0);
-        for (let i = 0; i < samples.length; i++) samples[i] = 2 * Math.random() - 1;
-        const bed = c.createBufferSource(); bed.buffer = this.noise; bed.loop = true;
-        this.road = voice(bed, 'bandpass', 340);
-        this.air = voice(bed, 'bandpass', 1350);
-        bed.start();
-        c.onstatechange = () => { if (this.ctx === c && c.state !== 'running') this.quiet(); };
-      } catch { return this.unavailable(); }
-    }
-    this.resume();
-  },
-  resume() {
-    const c = this.ctx;
-    if (this.canPlay && (c?.state === 'suspended' || c?.state === 'interrupted')) c.resume().catch(() => {});
-  },
-  unavailable() {
-    if (this.ctx) this.ctx.close().catch(() => {});
-    this.ctx = null;
-    this.on = false;
-    const button = $('snd');
-    button.disabled = true; button.setAttribute('aria-pressed', 'false');
-    toast('Sound unavailable', 1200);
-  },
-  toggle() {
-    const button = $('snd');
-    if (button.disabled) return;
-    this.on = !this.on;
-    button.setAttribute('aria-pressed', String(this.on));
-    if (this.on) this.unlock(); else this.quiet();
-    if (!button.disabled) toast(this.on ? 'Sound on' : 'Sound off', 900);
-  },
-  quiet() {
-    this.brakeHeld = false;
-    this.reverseSince = null;
-    if (!this.audible) return;
-    this.audible = false;
-    const c = this.ctx;
-    if (c.state === 'running') this.master.gain.setTargetAtTime(0, c.currentTime, 0.014);
-    else if (c.state !== 'closed') this.master.gain.setValueAtTime(0, c.currentTime);
-  },
-  cue(kind) {
-    const c = this.ctx;
-    if (!this.audible || !this.canPlay || c?.state !== 'running') return;
-    const now = c.currentTime, { length, from, to, level } = CAB_CUES[kind];
-    if (kind === 'impact') {
-      if (now < this.nextImpact) return;
-      this.nextImpact = now + 0.26;
-    }
-    const source = c.createBufferSource(), tone = c.createBiquadFilter(), amp = c.createGain();
-    source.buffer = this.noise;
-    tone.type = 'bandpass'; tone.Q.value = 1.15; tone.frequency.setValueAtTime(from, now);
-    tone.frequency.exponentialRampToValueAtTime(to, now + length);
-    amp.gain.setValueAtTime(0, now);
-    amp.gain.linearRampToValueAtTime(level, now + 0.008);
-    amp.gain.exponentialRampToValueAtTime(0.001, now + length);
-    source.connect(tone).connect(amp).connect(this.cabFilter);
-    source.onended = () => { source.disconnect(); tone.disconnect(); amp.disconnect(); };
-    source.start(now, Math.random() * 1.5, length);
-  },
-  update(state, command, view) {
-    const c = this.ctx;
-    if (!this.canPlay || c?.state !== 'running') return this.quiet();
-    const now = c.currentTime;
-    if (!this.audible) {
-      this.audible = true; this.nextMix = now;
-      this.master.gain.setTargetAtTime(0.72, now, 0.035);
-    }
-    if (now < this.nextMix) return;
-    this.nextMix = now + 0.03;
-    const aim = (param, value, glide = 0.055) => param.setTargetAtTime(value, now, glide);
-    const speed = Math.abs(state.v), pace = clamp(speed / 27, 0, 1), moving = clamp(speed / 2, 0, 1);
-    const drive = Math.sqrt(clamp((state.power - PARAMS.auxPower) * PARAMS.efficiency / PARAMS.peakPower, 0, 1));
-    const regen = Math.sqrt(clamp(-state.power / PARAMS.regenPower, 0, 1));
-    const pitch = 88 + speed * 15;
-    aim(this.cabFilter.frequency, view === 'Cab' ? 2200 : 3600);
-    aim(this.fundamental.frequency, pitch);
-    aim(this.harmonic.frequency, pitch * (2 + 0.65 * regen));
-    aim(this.motor.level, moving * (0.006 + 0.068 * drive + 0.018 * regen));
-    aim(this.whine.level, moving * (0.018 * drive + 0.033 * regen));
-    aim(this.road.filter.frequency, 320 + 300 * pace);
-    aim(this.road.level, Math.pow(pace, 0.75) * (state.offRoad ? 0.63 : 0.31));
-    aim(this.air.level, 0.018 + 0.19 * pace * pace);
-    if (state.gear < 0) this.reverseSince ??= now; else this.reverseSince = null;
-    const pulse = this.reverseSince !== null && (now - this.reverseSince) % 0.95 < 0.22;
-    aim(this.reverse.level, pulse ? 0.036 : 0, 0.018);
-    if (this.brakeHeld && command.brake <= 0.15) this.cue('air');
-    this.brakeHeld = speed < 0.45 && command.brake > 0.25;
-  },
-};
+// ---------- Audio wiring (audio.js owns the sound) ----------
+const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS });
+// ---------- end audio wiring ----------
 
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
 const P = PARAMS;
