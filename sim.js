@@ -180,7 +180,10 @@
       hasZ = hasZ || z !== null;
       add('paved', { poly, z }, aabb(poly), REACH);
     }
-    for (const poly of world.boxes) add('boxes', { poly, stamp: 0 }, aabb(poly), 0);
+    // overlap() is a separating-axis test, exact only for convex shapes. Real footprints are often concave (an
+    // L-shaped factory, a warehouse with nubs), and their hull would cover the yard road in the notch, so a
+    // concave box goes in as the triangles of its ear-clipping.
+    for (const box of world.boxes) for (const poly of convexParts(box)) add('boxes', { poly, stamp: 0 }, aabb(poly), 0);
     for (const b of world.bumps || []) {
       const count = Math.max(1, b.count || 1);
       const zone = { id: b.id, x: b.x, y: b.y, ux: Math.cos(b.heading), uy: Math.sin(b.heading),
@@ -360,6 +363,30 @@
       if (d <= g.half + 1 && d < bd) { bd = d; best = g.road; }
     }
     return best;
+  }
+
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  // A polygon as convex pieces: itself when convex, else ear-clipped triangles.
+  function convexParts(poly) {
+    const n = poly.length;
+    let area = 0;
+    for (let i = 0; i < n; i++) area += poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1];
+    const sign = Math.sign(area);
+    if (n <= 3 || poly.every((p, i) => cross(p, poly[(i + 1) % n], poly[(i + 2) % n]) * sign >= 0)) return [poly];
+    const ring = poly.slice(), out = [];
+    const inTri = (p, a, b, c) => cross(a, b, p) * sign > 0 && cross(b, c, p) * sign > 0 && cross(c, a, p) * sign > 0;
+    while (ring.length > 3) {
+      let cut = false;
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[(i + ring.length - 1) % ring.length], b = ring[i], c = ring[(i + 1) % ring.length];
+        if (cross(a, b, c) * sign <= 0) continue;                      // reflex or flat corner
+        if (ring.some(p => p !== a && p !== b && p !== c && inTri(p, a, b, c))) continue;
+        out.push([a, b, c]); ring.splice(i, 1); cut = true; break;
+      }
+      if (!cut) { ring.splice(ring.findIndex((b, i) => cross(ring[(i + ring.length - 1) % ring.length], b, ring[(i + 1) % ring.length]) * sign <= 0), 1); }
+    }
+    out.push(ring);
+    return out;
   }
 
   // Whether a convex polygon overlaps any obstacle box.
@@ -815,7 +842,10 @@
     const carrying = s.coupled && s.cargoMass > 0;
     const jackknife = s.coupled && Math.abs(wrap(s.th - s.psi)) > P.jackknifeAngle;
     if (jackknife || collides(s, world)) {
+      // The rig stops where it last stood clear, and the motor lets go: pressing on would only pin it against
+      // the obstacle, while backing off in the other gear stays free.
       Object.assign(s, prev);
+      s.drive = 0;
       if (speed > 0.5) {
         s.collisions++;
         s.cargoCondition = Math.max(0, s.cargoCondition - (carrying ? 0.02 + 0.01 * speed : 0));

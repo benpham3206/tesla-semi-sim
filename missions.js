@@ -101,7 +101,7 @@
         { kind: 'timed', id: 'highway', to: { road: 'i80-wb', at: -3000, dir: 1 }, radius: 40, measure: 'kWhPerMi', grades: [1.3, 1.6, 2.0],
           label: 'Highway', text: 'Cruise I-80 westbound' },
         { kind: 'drive', id: 'sparks', to: 'site:customer-dc', radius: 60, label: 'Clark Ridge', text: 'Drive to Clark Ridge Beverage' },
-        { kind: 'hold', id: 'handover', at: 'site:customer-dc', radius: 8, sec: 3, label: 'Handover', text: 'Stop on the handover mark' },
+        { kind: 'park', id: 'handover', at: 'slot:handover', label: 'Handover', text: 'Stop on the handover mark' },
       ],
     },
     {
@@ -284,6 +284,8 @@
       return keys.get(k);
     };
     const link = (a, b, cost) => { if (a !== b) { adj[a].push(b, cost); adj[b].push(a, cost); } };
+    const arc = (a, b, cost) => { if (a !== b) adj[a].push(b, cost); };
+    const oneWayNode = new Map();   // node -> unit direction of travel on its one-way road
     const roads = w.roads.filter(r => r.pts.length >= 2), splits = roads.map(r => r.pts.slice(1).map(() => []));
     const junctions = [];
     // T-junctions: a road's end on another road's carriageway.
@@ -326,9 +328,15 @@
           if (prev !== null && prev !== id) {
             const [px, py] = nodes[prev], [qx, qy] = nodes[id];
             // A road closed by barrels (the U-turn bay) is not a way through.
+            // A one-way carriageway is an arc in its direction of travel.
             if (!w.barrels.some(r => segPoint(r.x, r.y, px, py, qx, qy).d < r.r + 2.5)) {
-              link(prev, id, dist(px, py, qx, qy) / speed);
-              edges.push({ a: prev, b: id, speed });
+              (r.oneway ? arc : link)(prev, id, dist(px, py, qx, qy) / speed);
+              edges.push({ a: prev, b: id, speed, oneway: !!r.oneway });
+            }
+            if (r.oneway) {
+              const L = dist(px, py, qx, qy) || 1, d = [(qx - px) / L, (qy - py) / L];
+              if (!oneWayNode.has(prev)) oneWayNode.set(prev, d);
+              oneWayNode.set(id, d);
             }
           }
           prev = id;
@@ -354,6 +362,7 @@
       }
     }
     bridge(w, nodes, adj);
+    deadEnds(w, nodes, adj, oneWayNode);
     return (w.nav = { nodes, adj, edges, rooms });
   }
 
@@ -394,6 +403,45 @@
     }
   }
 
+  // A road that stops short of another is an OSM gap, not a wall: open yard paving or the rest of an
+  // interchange joins them. bridge() only joins separate fragments, and a far-off loop can already connect the
+  // two, which sent rigs on kilometre detours, while the arcs of one-way ramps left whole interchanges with no
+  // way through. So each dead end joins the nearest node within GAP over clear ground: a two-way end both ways
+  // (a stub: travel on any one-way road it meets still follows that road's arcs); a one-way end on to, and a
+  // one-way start in from, a node whose traffic runs the same way (never the opposite carriageway, which would
+  // invent a U-turn).
+  function deadEnds(w, nodes, adj, oneWayNode) {
+    const indeg = new Array(nodes.length).fill(0);
+    adj.forEach(l => { for (let k = 0; k < l.length; k += 2) indeg[l[k]]++; });
+    const links = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const di = oneWayNode.get(i), out = adj[i].length / 2;
+      const mode = di ? (out === 0 ? 'out' : indeg[i] === 0 ? 'in' : null) : out <= 1 ? 'both' : null;
+      if (!mode) continue;
+      const [x, y] = nodes[i], near = [];
+      // Nodes the end already reaches within three hops along its own road are not a gap.
+      const close = new Set([i]);
+      for (let k = 0, frontier = [i]; k < 3; k++) {
+        frontier = frontier.flatMap(u => adj[u].filter((v, m) => m % 2 === 0 && !close.has(v)));
+        frontier.forEach(v => close.add(v));
+      }
+      for (let j = 0; j < nodes.length; j++) {
+        if (close.has(j) || Math.abs(nodes[j][0] - x) > GAP) continue;
+        const d = Math.hypot(nodes[j][0] - x, nodes[j][1] - y), dj = oneWayNode.get(j);
+        if (d > GAP) continue;
+        if (mode !== 'both' && dj && di[0] * dj[0] + di[1] * dj[1] < 0.5) continue;
+        near.push([d, j]);
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      const hit = near.find(([d, j]) => lineClear(w, nodes[i], nodes[j], d));
+      if (hit) links.push([mode, i, hit[1], hit[0] / ROOM_SPEED]);
+    }
+    for (const [mode, i, j, c] of links) {
+      if (mode !== 'in') adj[i].push(j, c);
+      if (mode !== 'out') adj[j].push(i, c);
+    }
+  }
+
   // Ways onto the graph from a point: projections onto nearby road edges and doors of the room it stands in,
   // each with a clear straight line. Returns [[node or {edge, x, y}, cost]].
   function attach(w, g, p, offroad) {
@@ -427,11 +475,8 @@
     const g = nav(w), n = g.nodes.length, S = n, T = n + 1;
     const extra = new Map(), pos = new Map([[S, a], [T, b]]);
     let next = n + 2;
-    const add = (u, v, c) => {
-      if (!extra.has(u)) extra.set(u, []);
-      if (!extra.has(v)) extra.set(v, []);
-      extra.get(u).push(v, c); extra.get(v).push(u, c);
-    };
+    const arc = (u, v, c) => { if (!extra.has(u)) extra.set(u, []); extra.get(u).push(v, c); };
+    const add = (u, v, c) => { arc(u, v, c); arc(v, u, c); };
     const onEdge = new Map();
     // Hooks stay on roads and paved areas where they can. Failing that, the rig may stand anywhere, and a
     // target may lie up to 25 m off the pavement (a staging point on the dirt).
@@ -442,9 +487,17 @@
         const id = next++, { e } = hook, na = g.nodes[e.a], nb = g.nodes[e.b];
         pos.set(id, [hook.x, hook.y]);
         add(end, id, cost);
-        add(id, e.a, dist(hook.x, hook.y, na[0], na[1]) / e.speed);
-        add(id, e.b, dist(hook.x, hook.y, nb[0], nb[1]) / e.speed);
-        for (const [other, oe] of onEdge) if (oe === e) add(id, other, dist(hook.x, hook.y, ...pos.get(other)) / e.speed);
+        // On a one-way edge a hook is entered from e.a and left towards e.b only.
+        const da = dist(hook.x, hook.y, na[0], na[1]);
+        if (e.oneway) { arc(e.a, id, da / e.speed); arc(id, e.b, dist(hook.x, hook.y, nb[0], nb[1]) / e.speed); }
+        else { add(id, e.a, da / e.speed); add(id, e.b, dist(hook.x, hook.y, nb[0], nb[1]) / e.speed); }
+        for (const [other, oe] of onEdge) {
+          if (oe !== e) continue;
+          const [ox, oy] = pos.get(other), c = dist(hook.x, hook.y, ox, oy) / e.speed;
+          if (!e.oneway) add(id, other, c);
+          else if (da < dist(ox, oy, na[0], na[1])) arc(id, other, c);
+          else arc(other, id, c);
+        }
         onEdge.set(id, e);
       }
     }

@@ -245,11 +245,24 @@ function lineUpAndBack(bot, s, run, o, opts) {
   }
   if (m.phase === 'plan') {
     if (Math.abs(s.v) > 0.2 || s.gear < 0) return s.gear < 0 ? shift(bot, s, 1) : { steer: 0, ...pedals(bot, s, 0) };
-    // The staging point projected onto the axis, so the pull-up runs along it.
-    const out = Math.max(local(o, opts.stage)[0], opts.min), pull = opts.pull + 12 * (m.tries || 0);
-    const q = ahead(o, out), end = ahead(o, out + pull);
-    const path = plan(s, [q[0], q[1], o[2]], opts.R);
-    m.path = resample((path || [[s.x, s.y], q]).concat([end]), 1);
+    // The staging point projected onto the axis, so the pull-up runs along it. The pull-up stops short of
+    // whatever stands across the court, and the line-up tries a few staging distances before giving up.
+    const out0 = Math.max(local(o, opts.stage)[0], opts.min), want = opts.pull + 12 * (m.tries || 0);
+    const ghost = { psi: o[2], coupled: s.coupled, trailers: s.trailers, knocked: s.knocked };
+    // How far out along the axis the ground is clear: the staging point may lie across the access road, and
+    // whatever stands beyond it caps the pull-up.
+    let clear = 30;
+    while (clear < 200 && pathClear(ghost, resample([ahead(o, 22), ahead(o, clear + 5)], 1))) clear += 5;
+    const top = Math.max(opts.min * 0.75, Math.min(out0, clear - 12));
+    let best = null;
+    for (const out of [top, top - 10, top + 10, top - 20, top + 20]) {
+      if (out < opts.min * 0.75 || out > clear - 12) continue;
+      const pull = Math.min(want, clear - out);
+      const q = ahead(o, out), path = plan(s, [q[0], q[1], o[2]], opts.R);
+      if (path) { best = path.concat([ahead(o, out + pull)]); break; }
+      if (!best) best = [[s.x, s.y], q, ahead(o, out + pull)];
+    }
+    m.path = resample(best || [[s.x, s.y], ahead(o, out0), ahead(o, out0 + want)], 1);
     m.phase = 'stage';
   }
   if (m.phase === 'stage') {
@@ -268,6 +281,22 @@ function lineUpAndBack(bot, s, run, o, opts) {
   return hold();
 }
 
+// Drive forward onto pose o: follow the route to near the approach point, then a Dubins path to 32 m short
+// of o on its axis and straight in, stopping with the rear axle on o.
+function pullInto(bot, s, run, o, approach) {
+  if (s.gear < 0) return shift(bot, s, 1);
+  if (!bot.m.path) {
+    const r = Missions.route(run);
+    if (dist([s.x, s.y], approach) > 60 && r.length > 2) return forward(bot, s, resample(r.slice(0, -1)), 30, false);
+    if (Math.abs(s.v) > 3) return { steer: 0, ...pedals(bot, s, 2.5) };
+    const back = ahead(o, -32), path = plan(s, [back[0], back[1], o[2]], s.coupled ? 20 : 9);
+    bot.m.path = resample((path || [[s.x, s.y], back]).concat([[o[0], o[1]]]), 1);
+  }
+  const { steer, remain } = pursue(s, bot.m.path, 4);
+  const [a] = local(o, [s.x, s.y]);
+  return { steer, ...pedals(bot, s, a > -0.15 ? 0 : Math.min(3, Math.sqrt(2 * 0.5 * Math.max(0, -a - 0.1)) + 0.1, remain + 0.3)) };
+}
+
 const MANEUVERS = {
   drive: (bot, s, run) => forward(bot, s, resample(Missions.route(run)), 30, false),
   timed: (bot, s, run) => forward(bot, s, resample(Missions.route(run)), 30, false),
@@ -282,8 +311,8 @@ const MANEUVERS = {
   },
   uturn: (bot, s, run) => forward(bot, s, resample(Missions.route(run)), 3.2, false),
   sprint(bot, s, run, st) {
+    if (st.t === null && !st.ready) return pullInto(bot, s, run, [st.from.x, st.from.y, st.from.heading], ahead([st.from.x, st.from.y, st.from.heading], -30));
     const r = resample(Missions.route(run));
-    if (st.t === null && !st.ready) return forward(bot, s, r, 30, true);
     const { steer } = pursue(s, r, clamp(0.8 * s.v + 8, 8, 30));
     return st.t === null && Math.abs(s.v) > 0.3 ? { steer, ...pedals(bot, s, 0) } : { steer, throttle: 1, brake: 0 };
   },
@@ -301,17 +330,7 @@ const MANEUVERS = {
       return lineUpAndBack(bot, s, run, [rear[0], rear[1], o[2]], {
         stage: st.approach, min: 40, pull: 30, R: 20, trailer: true, point: trailerAxle, remain: s2 => Math.max(0, local(o, [s2.x, s2.y])[0] - 0.05) });
     }
-    if (s.gear < 0) return shift(bot, s, 1);
-    if (!bot.m.path) {
-      const r = Missions.route(run);
-      if (dist([s.x, s.y], st.approach) > 60 && r.length > 2) return forward(bot, s, resample(r.slice(0, -1)), 30, false);
-      if (Math.abs(s.v) > 3) return { steer: 0, ...pedals(bot, s, 2.5) };
-      const back = ahead(o, -32), path = plan(s, [back[0], back[1], o[2]], s.coupled ? 20 : 9);
-      bot.m.path = resample((path || [[s.x, s.y], back]).concat([[o[0], o[1]]]), 1);
-    }
-    const { steer, remain } = pursue(s, bot.m.path, 4);
-    const [a] = local(o, [s.x, s.y]);
-    return { steer, ...pedals(bot, s, a > -0.15 ? 0 : Math.min(3, Math.sqrt(2 * 0.5 * Math.max(0, -a - 0.1)) + 0.1, remain + 0.3)) };
+    return pullInto(bot, s, run, o, st.approach);
   },
   dock(bot, s, run, st) {
     const o = [st.door.x, st.door.y, st.door.heading];
@@ -335,7 +354,7 @@ function drive(id, { snapshotAt = null, inputs = null } = {}) {
     if (snapshotAt !== null && frames === snapshotAt) run = Missions.restore(Missions.snapshot(run), MAP);
     const st = Missions.step(run);
     if (run.step !== bot.step) { bot.step = run.step; bot.m = {}; }
-    const input = inputs ? inputs[frames] : MANEUVERS[st.kind](bot, run.s, run, st);
+    const input = inputs ? inputs[frames] : bot.recover ? recover(bot, run.s) : MANEUVERS[st.kind](bot, run.s, run, st);
     if (!inputs) log.push(input);
     const t0 = process.hrtime.bigint();
     const events = Missions.update(run, input, DT);
@@ -344,6 +363,10 @@ function drive(id, { snapshotAt = null, inputs = null } = {}) {
     for (const e of events) {
       if (e.type === 'section') notes.push(`${e.text} ${e.value ?? ''}${e.unit ? ' ' + e.unit : ''} ${e.verdict}`);
       if (e.type === 'sim' && (e.id === 'collision' || e.id === 'jackknife' || e.id === 'barrel')) notes.push(`${e.id} @${Math.round(run.s.time)}s ${st.kind}`);
+      // A collision is a penalty, not the end: back off the way the rig came, then start the manoeuvre afresh.
+      if (!inputs && e.type === 'sim' && (e.id === 'collision' || e.id === 'jackknife') && !bot.recover) {
+        bot.recover = { gear: run.s.gear > 0 ? -1 : 1, d0: null, tries: (bot.m.tries || 0) + 1 };
+      }
       if (e.type === 'fail') notes.push(`FAIL ${e.text}`);
       if (TRACE && e.type !== 'sim' || TRACE && e.id !== 'bump') trace(run, st, `${e.type} ${e.id} ${e.text ?? ''} ${e.value ?? ''}`);
     }
@@ -354,6 +377,18 @@ function drive(id, { snapshotAt = null, inputs = null } = {}) {
       notes.push(`stuck in ${st.kind} ${st.id} grade ${(Math.hypot(g[0], g[1]) * 100).toFixed(0)}% throttle ${(last.throttle ?? 0).toFixed(2)} brake ${(last.brake ?? 0).toFixed(2)} drive ${run.s.drive} offRoad ${run.s.offRoad} hits ${run.s.collisions}`); break; }
   }
   return { run, notes, frames, us: us / frames, log };
+}
+
+// Backs off about 4 m in the other gear after a collision, then hands back with a fresh manoeuvre.
+function recover(bot, s) {
+  const r = bot.recover;
+  if (s.gear !== r.gear) return shift(bot, s, r.gear);
+  if (!r.d0) r.d0 = [s.x, s.y];
+  if (dist(r.d0, [s.x, s.y]) < 4) return { steer: 0, ...pedals(bot, s, 1) };
+  if (Math.abs(s.v) > 0.05) return { steer: 0, ...pedals(bot, s, 0) };
+  bot.m = { tries: r.tries };
+  bot.recover = null;
+  return hold();
 }
 
 function trace(run, st, what) {
