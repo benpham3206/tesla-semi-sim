@@ -162,11 +162,16 @@ const PLACES = {
     { id: 'eol-start', kind: 'spawn', xy: [-250, -60], snap: 70 },
     // Two Megacharger areas are mapped on the campus: four charge points at the south end of the main
     // building, and a charging area beside the Semi Factory. Both are in.
-    { id: 'mega-south', kind: 'charge', fromNodes: 'megacharger', headingDeg: 180 },
+    // The mapped points stand about 6 m apart in an east-west row, so the stalls run side by side, noses
+    // south away from the building; nose to tail they would overlap.
+    { id: 'mega-south', kind: 'charge', fromNodes: 'megacharger', headingDeg: 90 },
     { id: 'mega-semi', kind: 'charge', fromArea: 'megacharger', n: 4 },
     // The graded pull-out on the north side of the USA Parkway summit, the nearest thing the real road
     // offers to a turnaround on the loaded grade run.
     { id: 'summit-turn', kind: 'turn', xy: [-581, 3769], snap: 70, reverse: true },
+    // The handover mark at Clark Ridge: in the live-unload court, clear of the dock row, parallel to the wall.
+    // `along` is the fraction of the face from its first corner, `out` the metres out from the wall.
+    { id: 'handover', kind: 'stop', face: ['customer-dc', 146], along: 0.88, out: 26 },
     // The weighbridge at the truck stop on USA Parkway: a real scale on the route.
     { id: 'scale', kind: 'scale', ll: [39.55911, -119.49053], headingDeg: -90 },
   ],
@@ -465,12 +470,76 @@ const centroid = poly => [
   poly.reduce((s, p) => s + p[1], 0) / poly.length,
 ];
 
+// ---------------------------------------------------------------- placement invariant
+
+// The rig's plan footprint (metres, sim.js PARAMS): a docked trailer's rear to the tractor's front bumper,
+// and a parked tractor from its rear overhang to its bumper, about its rear axle.
+const RIG = { width: 2.6, docked: 21.6, tractorBack: 1.2, tractorFront: 6.1, trailerBehind: 15.5 };
+const DOCK_APRON = 30;      // metres of clear ground beyond a docked rig's bumper to pull out and line up
+const CLEAR = 0.4;          // metres of side clearance a footprint keeps from walls and from other footprints
+
+// A rectangle from `back` to `front` metres along heading h through (x, y), `w` wide.
+function band(x, y, h, back, front, w) {
+  const c = Math.cos(h), s = Math.sin(h), hw = w / 2;
+  return [[back, -hw], [front, -hw], [front, hw], [back, hw]].map(([a, l]) => [x + a * c - l * s, y + a * s + l * c]);
+}
+function pointInPoly([x, y], poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[i], [bx, by] = poly[j];
+    if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+function segmentsCross(p, q, a, b) {
+  const o = (u, v, w) => Math.sign((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]));
+  return o(p, q, a) !== o(p, q, b) && o(a, b, p) !== o(a, b, q);
+}
+// Exact for any two simple polygons, concave included.
+function polysOverlap(a, b) {
+  for (let i = 0; i < a.length; i++) {
+    for (let k = 0; k < b.length; k++) {
+      if (segmentsCross(a[i], a[(i + 1) % a.length], b[k], b[(k + 1) % b.length])) return true;
+    }
+  }
+  return pointInPoly(a[0], b) || pointInPoly(b[0], a);
+}
+
+// Every dock and slot must be reachable and must not start a mission inside something: a docked rig, its
+// pull-out apron and every parked rig stand clear of all buildings and of each other. Fails the build.
+function checkPlacements(buildings, docks, slots) {
+  const items = [];
+  for (const d of docks) {
+    items.push({ id: d.id, poly: band(d.x, d.y, d.heading, 0, RIG.docked, RIG.width + 2 * CLEAR) });
+    items.push({ id: `${d.id} apron`, apron: true,
+      poly: band(d.x, d.y, d.heading, RIG.docked, RIG.docked + DOCK_APRON, RIG.width + 2 * CLEAR) });
+  }
+  for (const sl of slots) {
+    const back = sl.kind === 'park' ? RIG.trailerBehind : RIG.tractorBack;
+    items.push({ id: sl.id, poly: band(sl.x, sl.y, sl.heading, -back, RIG.tractorFront, RIG.width + 2 * CLEAR) });
+  }
+  const faults = [];
+  for (const it of items) {
+    for (const b of buildings) if (polysOverlap(it.poly, b.poly)) faults.push(`${it.id} overlaps building ${b.id}`);
+  }
+  // Rigs may not overlap one another; an apron is shared ground, so only the rigs themselves count there.
+  const rigs = items.filter(it => !it.apron);
+  for (let i = 0; i < rigs.length; i++) {
+    for (let k = i + 1; k < rigs.length; k++) {
+      if (polysOverlap(rigs[i].poly, rigs[k].poly)) faults.push(`${rigs[i].id} overlaps ${rigs[k].id}`);
+    }
+  }
+  if (faults.length) throw new Error(`placement check failed:\n  ${faults.join('\n  ')}`);
+  log(`Placements: ${docks.length} docks and ${slots.length} slots clear of buildings and of each other`);
+}
+
 // ---------------------------------------------------------------- road assembly
 
 // Chain ways into through routes. A one-way way keeps its direction, so a divided road comes out as one
 // chain per carriageway, in the direction traffic runs. At a junction the straightest continuation wins.
 function chainWays(ways) {
   const oneWay = w => w.tags.oneway === 'yes' || w.tags.oneway === '-1';
+  const against = w => w.tags.oneway === '-1';                       // traffic runs against the node order
   const pointAt = id => { const n = osm.nodes.get(id); return n ? project(n.lat, n.lon) : null; };
   const nodesOf = e => (e.flip ? [...e.way.nodes].reverse() : e.way.nodes);
 
@@ -478,8 +547,8 @@ function chainWays(ways) {
   const used = new Set();
   const uses = [];
   for (const w of ways) {
-    uses.push({ way: w, flip: false });
-    if (!oneWay(w)) uses.push({ way: w, flip: true });
+    if (!against(w)) uses.push({ way: w, flip: false });
+    if (!oneWay(w) || against(w)) uses.push({ way: w, flip: true });
   }
   const startingAt = new Map(), endingAt = new Map();
   for (const e of uses) {
@@ -512,11 +581,12 @@ function chainWays(ways) {
   for (const seed of [...ways].sort((a, b) => b.nodes.length - a.nodes.length)) {
     if (used.has(seed.id)) continue;
     used.add(seed.id);
-    let ids = [...seed.nodes], widest = seed;
+    let ids = against(seed) ? [...seed.nodes].reverse() : [...seed.nodes], widest = seed, oneway = oneWay(seed);
     for (;;) {                                         // extend along the direction of travel
       const next = straightest(startingAt.get(ids.at(-1)) || [], heading(ids, true), false);
       if (!next) break;
       used.add(next.way.id);
+      oneway = oneway && oneWay(next.way);
       ids = ids.concat(nodesOf(next).slice(1));
       if (next.way.nodes.length > widest.nodes.length) widest = next.way;
     }
@@ -524,10 +594,11 @@ function chainWays(ways) {
       const prev = straightest(endingAt.get(ids[0]) || [], heading(ids, false), true);
       if (!prev) break;
       used.add(prev.way.id);
+      oneway = oneway && oneWay(prev.way);
       ids = nodesOf(prev).slice(0, -1).concat(ids);
       if (prev.way.nodes.length > widest.nodes.length) widest = prev.way;
     }
-    chains.push({ ids, tags: widest.tags });
+    chains.push({ ids, tags: widest.tags, oneway });
   }
   return chains.map(c => ({ ...c, pts: c.ids.map(pointAt).filter(Boolean) })).filter(c => c.pts.length > 1);
 }
@@ -630,7 +701,10 @@ async function build() {
       (byClass.get(k) || byClass.set(k, []).get(k)).push(w);
     }
     const pieces = route.split
-      ? ways.map(w => ({ tags: w.tags, pts: wayNodes(w).filter(Boolean).map(n => project(n.lat, n.lon)) }))
+      ? ways.map(w => {
+        const pts = wayNodes(w).filter(Boolean).map(n => project(n.lat, n.lon));
+        return { tags: w.tags, oneway: w.tags.oneway === 'yes' || w.tags.oneway === '-1', pts: w.tags.oneway === '-1' ? pts.reverse() : pts };
+      })
       : [...byClass.values()].flatMap(chainWays);
 
     const built = [];
@@ -640,7 +714,7 @@ async function build() {
       const shortest = route.split ? (route.minLength || 60) : 15;
       for (const run of clipToBox(piece.pts, extentBox())) {
         if (pathLength(run) < shortest) continue;
-        built.push({ pts: run, tags: piece.tags });
+        built.push({ pts: run, tags: piece.tags, oneway: piece.oneway });
       }
     }
     built.sort((a, b) => pathLength(b.pts) - pathLength(a.pts));
@@ -654,7 +728,7 @@ async function build() {
       grow(pts);
       roads.push({
         id: seen === 1 ? stem : `${stem}-${seen}`, name: route.name,
-        width: laneWidth(b.tags), speed: speedOf(b.tags),
+        width: laneWidth(b.tags), speed: speedOf(b.tags), oneway: !!b.oneway,
         pts: pts.map(p => [round(p[0]), round(p[1]), round(p[2], 2)]),
       });
     });
@@ -817,9 +891,17 @@ async function build() {
       }
       continue;
     }
+    if (spec.face) {
+      const f = faceOf(...spec.face), t = spec.along * f.len;
+      const x = f.a[0] + (f.c[0] - f.a[0]) / f.len * t + f.nx * spec.out, y = f.a[1] + (f.c[1] - f.a[1]) / f.len * t + f.ny * spec.out;
+      slots.push({ id: spec.id, kind: spec.kind, x: round(x), y: round(y), heading: round(Math.atan2(f.c[1] - f.a[1], f.c[0] - f.a[0]), 4) });
+      continue;
+    }
     const [x, y, heading] = place(spec);
     slots.push({ id: spec.id, kind: spec.kind, x: round(x), y: round(y), heading: round(heading, 4) });
   }
+
+  checkPlacements(buildings, docks, slots);
 
   // ---- features
   const features = PLACES.features.map(spec => {
@@ -959,7 +1041,7 @@ function buildTerrain(bounds, roads, paved, buildings) {
 const j = v => JSON.stringify(v);
 
 function emit(map, meta) {
-  const road = r => `      { id: ${j(r.id)}, name: ${j(r.name)}, width: ${r.width}, speed: ${r.speed.toFixed(3)},`
+  const road = r => `      { id: ${j(r.id)}, name: ${j(r.name)}, width: ${r.width}, speed: ${r.speed.toFixed(3)},${r.oneway ? ' oneway: true,' : ''}`
     + `\n        pts: ${j(r.pts)} },`;
   const building = b => `      { id: ${j(b.id)}, name: ${j(b.name)}, kind: ${j(b.kind)}, h: ${b.h}, z: ${b.z},`
     + `\n        poly: ${j(b.poly)} },`;
@@ -992,7 +1074,8 @@ function emit(map, meta) {
     bounds: ${j(map.bounds)},
 
     // Polylines of [x, y, z] along the centreline. width is the paved width; speed is the posted limit
-    // in m/s. A divided road is one entry per carriageway, suffixed with the direction of travel.
+    // in m/s. A divided road is one entry per carriageway, suffixed with the direction of travel; oneway: true
+    // means traffic runs only from the first point to the last.
     roads: [
 ${map.roads.map(road).join('\n')}
     ],

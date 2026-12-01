@@ -35,19 +35,19 @@ The map lives in `map.js`, a classic script like `sim.js`, so Node checks and th
 
 Most missions unlock in order. Each has a par time, pay, and a star rating built from time, cargo condition, collisions, energy and precision.
 
-| # | Mission | Steps | Measured time (real scale) |
-| --- | --- | --- | --- |
-| 1 | End of line | Drive a new truck from the line to its slot in the outbound rows | 6.9 min |
-| 2 | Validation pass | Bobtail circuit from Zanegler's footage: NVH bump strips, U-turn at the barrels, stop box in the staff car park, 0–60 on the Milan Drive straight, park | 14.0 min |
-| 3 | Top-up | Start low, charge at a campus Megacharger (time-compressed), park in the outbound rows | 11.6 min |
-| 4 | Cells next door | Couple at the Gigafactory docks, haul to a Semi Factory dock door, unload, drop | 15.3 min |
-| 5 | Drop and hook | Loaded trailer to the Milan Drive warehouse, drop, hook an empty, return | 11.5 min |
-| 6 | First truck | Customer-livery Semi on I-80 to Clark Ridge Beverage Co. at the Patrick interchange, stop on the handover mark | 17.1 min |
-| 7 | Live unload | At the Milan Drive warehouse: back into the assigned door, unload, sign, leave | 14.5 min |
-| 8 | Beverage run | Full load via the USA Parkway weighbridge to Clark Ridge's door; docking allowance trimmed to stay under 20 min | about 19.5 min |
-| 9 | Grade validation | Loaded climb up USA Parkway, turning 6 km in, and back; inspired by reported loaded grade testing near Giga Nevada | 18.6 min |
+| # | Mission | Steps | Bot time | Par |
+| --- | --- | --- | --- | --- |
+| 1 | Validation pass | Bobtail circuit from Zanegler's footage: NVH bump strips, U-turn at the barrels, back over the bumps, stop box, 0–60 on the Milan Drive straight, park in the validated row | 11.4 min | 12:50 |
+| 2 | End of line | Ease a new truck out of the bay and park it in outbound row 3 | 3.6 min | 4:10 |
+| 3 | Megacharger top-up | Start at 25%, park at a Semi Factory Megacharger, charge to 80% (time-compressed), park in outbound row 5 | 5.0 min | 5:40 |
+| 4 | Cells next door | Couple at the Gigafactory docks, back into Semi Factory door 2, unload, drop, pull clear | 7.6 min | 8:40 |
+| 5 | Grade validation | Loaded to 82,000 lb: climb USA Parkway to the summit, regen descent on the other carriageway, stop at the foot | 8.9 min | 10:00 |
+| 6 | Drop and hook | Loaded trailer to Milan Drive warehouse door 2, drop, hook the empty at door 6, return to the outbound rows | 13.4 min | 15:10 |
+| 7 | First truck | Customer-livery Semi via USA Parkway and I-80 west to Clark Ridge Beverage Co. at the Patrick interchange, stop on the handover mark | 16.1 min | 18:10 |
+| 8 | Live unload | Gate check-in at the Waltham Way warehouse, back into door 3, live unload, sign, depart | 11.4 min | 12:50 |
+| 9 | The long haul | Full load over the USA Parkway weighbridge, then to Clark Ridge door 3 and unload | 17.2 min | 19:20 |
 
-Times come from `tools/build-map.mjs` route measurement (posted limits, grade-limited speed at 500 kW, junction allowance, manoeuvre minutes). The Waltham Way warehouse (12.6 km round trip) and the full summit run (21.7 min) exceed the cap and stay out of v1.
+Bot time is `node tools/mission-bot.mjs`: a scripted driver at posted limits plus 7 mph, routed one-way-correct over the real roads, with every manoeuvre driven in the sim. Par is that time plus about 12%, rounded up to 10 s; `estMin` is par in whole minutes. The cap is 20 sim minutes for the longest mission. Re-measure and reset par whenever the map, the routes or a mission's steps change. The full summit run (21.7 min) exceeds the cap and stays out of v1.
 
 Loading and unloading change the trailer's cargo mass. The truck then really drives heavier or lighter.
 
