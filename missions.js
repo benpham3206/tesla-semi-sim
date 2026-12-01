@@ -15,45 +15,27 @@
   const box = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
   const ahead = (p, d, l = 0) => [p.x + d * Math.cos(p.heading) - l * Math.sin(p.heading), p.y + d * Math.sin(p.heading) + l * Math.cos(p.heading)];
 
-  // ---------- Course features ----------
-  // Features the missions need. A map may define its own under the same ids; these, anchored to roads by id,
-  // fill in what it lacks. Local barrel coordinates are [along, lateral] in metres from the anchor, lateral
-  // positive to the right of the road's direction. The U-turn bay spans the test straight and a pocket of the
-  // lot beside it; its barrels stay off the carriageway, so the road stays open for other missions.
-  function uturnBay() {
-    const pts = [];
-    for (let a = -16; a <= 16.01; a += 3.2) pts.push([a, -22], [a, 9]);       // north (lot side) and south edges
-    for (let l = -18.8; l <= -9; l += 3.25) pts.push([16, l]);                 // east edge, lot side
-    for (let l = -18.8; l <= -16.9; l += 1.9) pts.push([-16, l]);              // west edge, north corner only
-    return pts;
-  }
-  const COURSE = [
-    { id: 'nvh-bumps', kind: 'bumps', road: 'campus-south', from: 530, to: 590, count: 5 },
-    { id: 'uturn-barrels', kind: 'barrels', road: 'campus-south', at: 760, r: 0.35, local: uturnBay(),
-      bay: [-16, -22, 16, 9] },
-  ];
-
   // ---------- Missions ----------
   // References: 'slot:id', 'dock:id', 'site:id', 'feature:id'; {road, at (m, negative from the end), dir, lat};
   // {at: reference, ahead, lat} offsets one along its heading. Repoint ids here when the map changes.
   const BAL = FULL;   // ballast that makes 82,000 lb gross
   const MISSIONS = [
     {
-      id: 'validation', title: 'Validation pass', cargo: { label: 'Bobtail', kg: 0 }, estMin: 5, parSec: 330, pay: 450,
+      id: 'validation', title: 'Validation pass', cargo: { label: 'Bobtail', kg: 0 }, estMin: 12, parSec: 720, pay: 450,
       brief: 'Shake down a new Semi: NVH bumps, a barrel U-turn, a stop box and a 0–60 run.',
-      refKWhPerMi: 1.4, start: { at: 'slot:outbound-1' },
+      refKWhPerMi: 1.4, start: { at: 'slot:validation-start' },
       steps: [
-        { kind: 'bumps', id: 'bumps-out', feature: 'nvh-bumps', dir: 1, capMph: 10, text: 'NVH bumps: 10 mph max' },
-        { kind: 'uturn', id: 'uturn', feature: 'uturn-barrels', text: 'U-turn inside the barrels' },
-        { kind: 'bumps', id: 'bumps-back', feature: 'nvh-bumps', dir: -1, capMph: 10, text: 'Back over the bumps' },
-        { kind: 'stopbox', id: 'stop-box', at: { road: 'campus-south', at: 400, dir: -1, lat: 3.5 }, text: 'Stop in the box' },
-        { kind: 'sprint', id: 'zero-sixty', mph: 60, to: { road: 'campus-south', at: 40, dir: -1, lat: 3.5 },
-          grades: [7.5, 9, 12], text: 'Floor it: 0–60 mph' },
+        { kind: 'bumps', id: 'bumps-out', features: ['nvh-bump-1', 'nvh-bump-2'], dir: -1, capMph: 10, text: 'NVH bumps: 10 mph max' },
+        { kind: 'uturn', id: 'uturn', at: 'slot:uturn', barrels: 'uturn-barrels', text: 'U-turn inside the barrels' },
+        { kind: 'bumps', id: 'bumps-back', features: ['nvh-bump-1', 'nvh-bump-2'], dir: 1, capMph: 10, text: 'Back over the bumps' },
+        { kind: 'stopbox', id: 'stop-box', at: 'slot:stop-box', text: 'Stop in the box' },
+        { kind: 'sprint', id: 'zero-sixty', mph: 60, from: 'slot:zero-sixty-start', to: 'slot:zero-sixty-end',
+          grades: [12, 15, 20], text: 'Floor it: 0–60 mph' },
         { kind: 'park', id: 'park', at: 'slot:outbound-1', text: 'Park in the validated row' },
       ],
     },
     {
-      id: 'end-of-line', title: 'End of line', cargo: { label: 'Bobtail', kg: 0 }, estMin: 3, parSec: 180, pay: 250,
+      id: 'end-of-line', title: 'End of line', cargo: { label: 'Bobtail', kg: 0 }, estMin: 4, parSec: 300, pay: 250,
       brief: 'Drive a brand-new Semi out of the end-of-line bay and park it in the outbound rows.',
       refKWhPerMi: 1.4, start: { at: 'slot:eol-start' },
       steps: [
@@ -62,89 +44,87 @@
       ],
     },
     {
-      id: 'top-up', title: 'Megacharger top-up', cargo: { label: 'Bobtail', kg: 0 }, estMin: 4, parSec: 240, pay: 300,
+      id: 'top-up', title: 'Megacharger top-up', cargo: { label: 'Bobtail', kg: 0 }, estMin: 5, parSec: 300, pay: 300,
       brief: 'Back from a road test at 25%: charge to 80% at a Megacharger, then park.',
-      refKWhPerMi: 1.4, start: { at: { road: 'campus-south', at: 60, dir: 1, lat: 3.5 }, soc: 0.25 },
+      refKWhPerMi: 1.4, start: { at: 'slot:zero-sixty-end', soc: 0.25 },
       steps: [
-        { kind: 'park', id: 'stall', at: 'slot:mega-2', label: 'Stall', text: 'Pull into Megacharger 2' },
+        { kind: 'park', id: 'stall', at: 'slot:mega-semi-2', label: 'Stall', text: 'Pull into Megacharger 2' },
         { kind: 'charge', id: 'charge', to: 0.8, sec: 45, text: 'Charging to 80%' },
         { kind: 'park', id: 'park', at: 'slot:outbound-5', text: 'Park in outbound row 5' },
       ],
     },
     {
-      id: 'cells', title: 'Cells next door', cargo: { label: 'Battery cells', kg: 15000 }, estMin: 7, parSec: 480, pay: 600,
+      id: 'cells', title: 'Cells next door', cargo: { label: 'Battery cells', kg: 15000 }, estMin: 8, parSec: 540, pay: 600,
       brief: 'Hook a trailer of cells at the Gigafactory, back it into the Semi factory, unload and drop it.',
       refKWhPerMi: 2.4,
-      start: { at: { road: 'campus-inner', at: 120, dir: 1, lat: 3.5 }, trailers: [{ id: 'cells', dock: 'giga-3', cargoKg: 15000 }] },
+      start: { at: { at: 'dock:gigafactory-3', ahead: 55 }, trailers: [{ id: 'cells', dock: 'gigafactory-3', cargoKg: 15000 }] },
       steps: [
         { kind: 'couple', id: 'hook', trailer: 'cells', text: 'Back under the cells trailer' },
-        { kind: 'dock', id: 'dock', at: 'dock:semi-2', text: 'Back into Semi door 2' },
+        { kind: 'dock', id: 'dock', at: 'dock:semi-factory-2', text: 'Back into Semi door 2' },
         { kind: 'wait', id: 'unload', sec: 40, cargoTo: 0, clockMin: 35, label: 'Unload', text: 'Unloading cell racks' },
         { kind: 'uncouple', id: 'drop', text: 'Drop the trailer' },
-        { kind: 'drive', id: 'clear', to: { at: 'dock:semi-2', ahead: 55 }, radius: 8, label: 'Pull clear', text: 'Pull clear of the door' },
+        { kind: 'drive', id: 'clear', to: { at: 'dock:semi-factory-2', ahead: 30 }, radius: 8, label: 'Pull clear', text: 'Pull clear of the door' },
       ],
     },
     {
-      id: 'grade', title: 'Grade validation', cargo: { label: 'Ballast blocks', kg: BAL }, estMin: 8, parSec: 570, pay: 700,
-      brief: 'At 82,000 lb, climb USA Parkway at speed, turn on campus and come back down on regen.',
+      id: 'grade', title: 'Grade validation', cargo: { label: 'Ballast blocks', kg: BAL }, estMin: 12, parSec: 720, pay: 700,
+      brief: 'At 82,000 lb, climb USA Parkway at speed, then come back down the other carriageway on regen.',
       refKWhPerMi: 2.2,
-      start: { at: { road: 'usa-pkwy', at: 40, dir: 1, lat: 4.5 }, coupled: { id: 'ballast', cargoKg: BAL } },
+      start: { at: { road: 'usa-pkwy-seb', at: 2300, dir: 1, lat: 3 }, coupled: { id: 'ballast', cargoKg: BAL } },
       steps: [
-        { kind: 'timed', id: 'climb', to: { road: 'usa-pkwy', at: -30, dir: 1 }, measure: 'avgMph', grades: [48, 42, 34],
+        { kind: 'timed', id: 'climb', to: { road: 'usa-pkwy-seb', at: -40, dir: 1 }, radius: 30, measure: 'avgMph', grades: [35, 30, 24],
           label: 'Loaded climb', text: 'Climb USA Parkway at speed' },
-        { kind: 'drive', id: 'turn', to: { at: 'dock:giga-3', ahead: 45 }, radius: 15, label: 'Campus', text: 'Turn on the main apron' },
-        { kind: 'timed', id: 'descent', to: { road: 'usa-pkwy', at: 140, dir: -1 }, measure: 'regenKWh', grades: [8, 6, 3],
+        { kind: 'timed', id: 'descent', to: { road: 'usa-pkwy-nwb', at: -2000, dir: 1 }, radius: 30, measure: 'regenKWh', grades: [6, 4, 2],
           label: 'Regen descent', text: 'Come down on regen' },
-        { kind: 'stopbox', id: 'finish', at: { road: 'usa-pkwy', at: 60, dir: -1, lat: 4.5 }, len: 8, text: 'Stop at the foot' },
+        { kind: 'stopbox', id: 'finish', at: { road: 'usa-pkwy-nwb', at: -1950, dir: 1, lat: 3 }, len: 8, text: 'Stop at the foot' },
       ],
     },
     {
-      id: 'drop-hook', title: 'Drop and hook', cargo: { label: 'Powerwall units', kg: 16000 }, estMin: 14, parSec: 900, pay: 1100,
-      brief: 'Haul a loaded trailer to Waltham Way, drop it in the lot, hook an empty and bring it home.',
+      id: 'drop-hook', title: 'Drop and hook', cargo: { label: 'Powerwall units', kg: 16000 }, estMin: 10, parSec: 780, pay: 1100,
+      brief: 'Haul a loaded trailer to the Milan Drive warehouse, drop it at a door, hook an empty and bring it home.',
       refKWhPerMi: 2.0,
-      start: { at: { road: 'campus-inner', at: 300, dir: -1, lat: 3.5 }, coupled: { id: 'tric-load', cargoKg: 16000 },
-        trailers: [{ id: 'tric-empty', slot: 'waltham-drop-3', cargoKg: 0 }] },
+      start: { at: 'slot:outbound-2', coupled: { id: 'tric-load', cargoKg: 16000 },
+        trailers: [{ id: 'tric-empty', dock: 'wh-milan-6', cargoKg: 0 }] },
       steps: [
-        { kind: 'drive', id: 'haul', to: 'site:waltham', radius: 40, label: 'Haul', text: 'Haul to Waltham Way' },
-        { kind: 'park', id: 'drop-spot', at: 'slot:waltham-drop-1', reverse: true, label: 'Drop spot', text: 'Back into drop spot 1' },
-        { kind: 'uncouple', id: 'drop', text: 'Drop the trailer' },
-        { kind: 'couple', id: 'hook', trailer: 'tric-empty', text: 'Hook the empty in spot 3' },
-        { kind: 'drive', id: 'home', to: 'site:campus', radius: 40, label: 'Return', text: 'Bring it home' },
+        { kind: 'dock', id: 'drop-door', at: 'dock:wh-milan-2', text: 'Back into door 2' },
+        { kind: 'uncouple', id: 'drop', text: 'Drop the loaded trailer' },
+        { kind: 'couple', id: 'hook', trailer: 'tric-empty', text: 'Hook the empty at door 6' },
+        { kind: 'drive', id: 'home', to: 'site:outbound', radius: 40, label: 'Return', text: 'Bring it home' },
       ],
     },
     {
-      id: 'first-truck', title: 'First truck to the customer', cargo: { label: 'Customer Semi', kg: 0 }, estMin: 10, parSec: 660, pay: 900,
-      brief: 'Deliver a customer-livery Semi to High Desert Beverage in Sparks and stop on the handover mark.',
+      id: 'first-truck', title: 'First truck to the customer', cargo: { label: 'Customer Semi', kg: 0 }, estMin: 12, parSec: 840, pay: 900,
+      brief: 'Deliver a customer-livery Semi to Clark Ridge Beverage and stop on the handover mark.',
       refKWhPerMi: 1.2, start: { at: 'slot:outbound-6' },
       steps: [
-        { kind: 'drive', id: 'campus', to: { road: 'exit32', at: 40, dir: -1 }, radius: 25, label: 'To I-80', text: 'Take USA Parkway to I-80' },
-        { kind: 'timed', id: 'highway', to: { road: 'exit21', at: 30 }, radius: 25, measure: 'kWhPerMi', grades: [1.1, 1.3, 1.6],
-          label: 'Highway', text: 'Cruise I-80 to exit 21' },
-        { kind: 'drive', id: 'sparks', to: 'site:sparks-dc', radius: 60, label: 'Sparks', text: 'Drive to High Desert Beverage' },
-        { kind: 'park', id: 'handover', at: 'slot:handover', label: 'Handover', text: 'Stop on the handover mark' },
+        { kind: 'drive', id: 'campus', to: { road: 'usa-pkwy-nwb', at: -40, dir: 1 }, radius: 40, label: 'USA Parkway', text: 'Take USA Parkway to I-80' },
+        { kind: 'timed', id: 'highway', to: { road: 'i80-wb', at: -3000, dir: 1 }, radius: 40, measure: 'kWhPerMi', grades: [1.3, 1.6, 2.0],
+          label: 'Highway', text: 'Cruise I-80 westbound' },
+        { kind: 'drive', id: 'sparks', to: 'site:customer-dc', radius: 60, label: 'Clark Ridge', text: 'Drive to Clark Ridge Beverage' },
+        { kind: 'hold', id: 'handover', at: 'site:customer-dc', radius: 8, sec: 3, label: 'Handover', text: 'Stop on the handover mark' },
       ],
     },
     {
-      id: 'live-unload', title: 'Live unload', cargo: { label: 'Battery packs', kg: 18000 }, estMin: 7, parSec: 480, pay: 800,
+      id: 'live-unload', title: 'Live unload', cargo: { label: 'Battery packs', kg: 18000 }, estMin: 14, parSec: 900, pay: 800,
       brief: 'Check in at Waltham Way, back into the assigned door, wait for the unload, sign and leave.',
       refKWhPerMi: 2.6,
-      start: { at: { road: 'waltham-way', at: 20, dir: 1, lat: 3.5 }, coupled: { id: 'packs', cargoKg: 18000 } },
+      start: { at: 'slot:outbound-4', coupled: { id: 'packs', cargoKg: 18000 } },
       steps: [
-        { kind: 'hold', id: 'gate', at: 'site:waltham', radius: 25, sec: 4, label: 'Gate', text: 'Check in at the gate' },
-        { kind: 'dock', id: 'door', at: 'dock:waltham-3', text: 'Back into door 3' },
+        { kind: 'hold', id: 'gate', at: 'site:wh-waltham', radius: 25, sec: 4, label: 'Gate', text: 'Check in at the gate' },
+        { kind: 'dock', id: 'door', at: 'dock:wh-waltham-3', text: 'Back into door 3' },
         { kind: 'wait', id: 'unload', sec: 45, cargoTo: 0, clockMin: 45, label: 'Unload', text: 'Live unload: 22 pallets' },
         { kind: 'wait', id: 'sign', sec: 4, label: 'Paperwork', text: 'Signing the bill of lading' },
-        { kind: 'drive', id: 'leave', to: { road: 'waltham-way', at: 60, dir: -1 }, radius: 20, label: 'Depart', text: 'Head out to I-80' },
+        { kind: 'drive', id: 'leave', to: { at: 'dock:wh-waltham-3', ahead: 60 }, radius: 20, label: 'Depart', text: 'Pull out of the court' },
       ],
     },
     {
-      id: 'sparks-run', title: 'Sparks beverage run', cargo: { label: 'Canned beverages', kg: BAL }, estMin: 14, parSec: 960, pay: 1400,
-      brief: 'A full 82,000 lb load from Giga Nevada to Sparks, over the westbound scale, to door 3.',
+      id: 'longest-run', title: 'The long haul', cargo: { label: 'Canned beverages', kg: BAL }, estMin: 18, parSec: 1080, pay: 1400,
+      brief: 'A full 82,000 lb load from Giga Nevada to Clark Ridge Beverage, over the scale, to door 3.',
       refKWhPerMi: 2.0,
-      start: { at: { road: 'campus-inner', at: 330, dir: -1, lat: 3.5 }, coupled: { id: 'bev', cargoKg: BAL } },
+      start: { at: 'slot:outbound-5', coupled: { id: 'bev', cargoKg: BAL } },
       steps: [
-        { kind: 'hold', id: 'scale', at: 'slot:scale', radius: 6, sec: 4, reading: 'gross', label: 'Scale', text: 'Stop on the I-80 scale' },
-        { kind: 'dock', id: 'door', at: 'dock:sparks-3', text: 'Back into door 3' },
+        { kind: 'hold', id: 'scale', at: 'slot:scale', radius: 12, sec: 4, reading: 'gross', label: 'Scale', text: 'Stop on the weigh station scale' },
+        { kind: 'dock', id: 'door', at: 'dock:customer-dc-3', text: 'Back into door 3' },
         { kind: 'wait', id: 'unload', sec: 40, cargoTo: 0, clockMin: 40, label: 'Unload', text: 'Unloading beverages' },
       ],
     },
@@ -165,18 +145,22 @@
     return w;
   }
 
+  // map.terrain holds Int16 decimetres; sim.js reads a heightfield in metres.
+  function heights(map) {
+    const t = map.terrain;
+    return t && t.data ? { x0: t.x0, y0: t.y0, cell: t.cell, nx: t.nx, ny: t.ny, z: Float32Array.from(t.data, v => v / 10) } : t || null;
+  }
+
   function buildWorld(map) {
     const w = {
       map, bounds: map.bounds, roads: map.roads,
       paved: map.paved.map(p => ({ id: p.id, poly: p.poly, z: p.z })),
       boxes: map.buildings.map(b => b.poly || box(b.rect)),
-      terrain: map.terrain || null, features: [], bumps: [], barrels: [], nav: null,
+      terrain: heights(map), features: [], bumps: [], barrels: [], nav: null,
       ids: {},
     };
     for (const kind of ['slots', 'docks', 'sites', 'roads']) w.ids[kind] = new Map((map[kind] || []).map(o => [o.id, o]));
-    const given = (map.features || []).map(f => feature(w, f)).filter(Boolean);
-    const have = new Set(given.map(f => f.id));
-    w.features = given.concat(COURSE.filter(f => !have.has(f.id) && w.ids.roads.has(f.road)).map(f => feature(w, f)).filter(Boolean));
+    w.features = (map.features || []).map(f => feature(w, f)).filter(Boolean);
     w.ids.features = new Map(w.features.map(f => [f.id, f]));
     for (const f of w.features) {
       if (f.kind === 'bumps') w.bumps.push(f);
@@ -211,7 +195,8 @@
         const o = roadPose(road, f.at, 1, 0);
         return { id: f.id, kind: 'barrels', r: f.r || 0.35, frame: o, bay: f.bay || null, pts: f.local.map(([a, l]) => ahead(o, a, l)) };
       }
-      if (f.pts) return { id: f.id, kind: 'barrels', r: f.r || 0.35, frame: f.frame || null, bay: f.bay || null, pts: f.pts.map(p => [p[0], p[1]]) };
+      const pts = f.pts || f.at;
+      if (pts) return { id: f.id, kind: 'barrels', r: f.r || 0.35, frame: null, bay: null, pts: pts.map(p => [p[0], p[1]]) };
     }
     return null;
   }
@@ -254,7 +239,7 @@
       const p = pose(w, ref.at), [x, y] = ahead(p, ref.ahead || 0, ref.lat || 0);
       return { ...p, x, y };
     }
-    return { heading: null, ...ref };
+    return { heading: null, tolPos: 1.5, tolAngle: 8 * Math.PI / 180, ...ref };
   }
 
   // Parked trailer from a dock (rear at the door) or a slot (as a tractor parked there would leave it).
@@ -340,8 +325,11 @@
           const id = node(ax + t * (bx - ax), ay + t * (by - ay));
           if (prev !== null && prev !== id) {
             const [px, py] = nodes[prev], [qx, qy] = nodes[id];
-            link(prev, id, dist(px, py, qx, qy) / speed);
-            edges.push({ a: prev, b: id, speed });
+            // A road closed by barrels (the U-turn bay) is not a way through.
+            if (!w.barrels.some(r => segPoint(r.x, r.y, px, py, qx, qy).d < r.r + 2.5)) {
+              link(prev, id, dist(px, py, qx, qy) / speed);
+              edges.push({ a: prev, b: id, speed });
+            }
           }
           prev = id;
         }
@@ -365,7 +353,45 @@
         }
       }
     }
+    bridge(w, nodes, adj);
     return (w.nav = { nodes, adj, edges, rooms });
+  }
+
+  // OSM leaves small gaps between the ends of yard roads. Join each fragment of the graph to the nearest node of
+  // another fragment within GAP metres, over open ground, so the planner sees one network.
+  const GAP = 45;
+  function bridge(w, nodes, adj) {
+    const n = nodes.length, comp = new Array(n).fill(-1);
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      if (comp[i] >= 0) continue;
+      const stack = [i];
+      comp[i] = count;
+      while (stack.length) {
+        const l = adj[stack.pop()];
+        for (let k = 0; k < l.length; k += 2) if (comp[l[k]] < 0) { comp[l[k]] = count; stack.push(l[k]); }
+      }
+      count++;
+    }
+    const pairs = [];
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (comp[i] === comp[j]) continue;
+        const dx = nodes[i][0] - nodes[j][0];
+        if (Math.abs(dx) > GAP) continue;
+        const d = Math.hypot(dx, nodes[i][1] - nodes[j][1]);
+        if (d <= GAP) pairs.push([d, i, j]);
+      }
+    }
+    pairs.sort((a, b) => a[0] - b[0]);
+    const parent = Array.from({ length: count }, (_, i) => i);
+    const find = c => parent[c] === c ? c : (parent[c] = find(parent[c]));
+    for (const [d, i, j] of pairs) {
+      const a = find(comp[i]), b = find(comp[j]);
+      if (a === b || !lineClear(w, nodes[i], nodes[j], d)) continue;
+      parent[a] = b;
+      adj[i].push(j, d / ROOM_SPEED); adj[j].push(i, d / ROOM_SPEED);
+    }
   }
 
   // Ways onto the graph from a point: projections onto nearby road edges and doors of the room it stands in,
@@ -409,9 +435,9 @@
     const onEdge = new Map();
     // Hooks stay on roads and paved areas where they can. Failing that, the rig may stand anywhere, and a
     // target may lie up to 25 m off the pavement (a staging point on the dirt).
-    for (const [end, p, off] of [[S, a, Infinity], [T, b, 25]]) {
-      const hooks = attach(w, g, p, 0);
-      for (const [hook, cost] of hooks.length ? hooks : attach(w, g, p, off)) {
+    for (const [end, p, off] of [[S, a, Infinity], [T, b, 250]]) {
+      const hooks = attach(w, g, p, 0), edges = hooks.some(([h]) => typeof h !== 'number');
+      for (const [hook, cost] of edges ? hooks : hooks.concat(attach(w, g, p, off))) {
         if (typeof hook === 'number') { add(end, hook, cost); continue; }
         const id = next++, { e } = hook, na = g.nodes[e.a], nb = g.nodes[e.b];
         pos.set(id, [hook.x, hook.y]);
@@ -626,10 +652,14 @@
     bumps: {
       label: 'NVH bumps',
       begin(run, step, w) {
-        const f = w.ids.features.get(step.feature);
-        if (!f) throw new Error(`no feature ${step.feature}`);
-        const o = { x: f.x, y: f.y, heading: wrap(f.heading + (step.dir < 0 ? Math.PI : 0)) };
-        return { o, half: f.length / 2, wide: f.width / 2, max: 0, inside: false, entry: ahead(o, -f.length / 2 - 30, 3.5), exit: ahead(o, f.length / 2 + 25, 3.5) };
+        const fs = step.features.map(id => { const f = w.ids.features.get(id); if (!f) throw new Error(`no feature ${id}`); return f; });
+        const u = [Math.cos(fs[0].heading), Math.sin(fs[0].heading)];
+        const span = fs.map(f => (f.x - fs[0].x) * u[0] + (f.y - fs[0].y) * u[1]);
+        const lo = Math.min(...fs.map((f, i) => span[i] - f.length / 2)), hi = Math.max(...fs.map((f, i) => span[i] + f.length / 2));
+        const mid = (lo + hi) / 2, half = (hi - lo) / 2;
+        const o = { x: fs[0].x + mid * u[0], y: fs[0].y + mid * u[1], heading: wrap(fs[0].heading + (step.dir < 0 ? Math.PI : 0)) };
+        const wide = Math.max(...fs.map(f => f.width)) / 2;
+        return { o, half, wide, max: 0, inside: false, entry: ahead(o, -half - 30), exit: ahead(o, half + 25) };
       },
       tick(run, step, st, w, dt, out) {
         const s = run.s, [fx, fy] = front(s), last = s.coupled ? Sim.trailerRear(s) : [s.x, s.y];
@@ -650,25 +680,24 @@
     uturn: {
       label: 'U-turn',
       begin(run, step, w) {
-        const f = w.ids.features.get(step.feature);
-        if (!f || !f.frame || !f.bay) throw new Error(`no barrel bay ${step.feature}`);
-        const o = f.frame, [a0, l0, a1, l1] = f.bay, cx = (a0 + a1) / 2 + 2, R = 8.5, lane = 3.5;
-        // The suggested line: in along the right lane, around a circle in the bay, out along the far side.
-        const line = [[a0 - 40, lane], [a0 - 10, lane], [cx - 6, lane]];
-        for (let k = 0; k <= 12; k++) { const t = Math.PI / 2 - Math.PI * k / 12; line.push([cx + R * Math.cos(t), lane - R + R * Math.sin(t)]); }
-        line.push([cx - 4, lane - 2 * R], [a0 - 6, lane - 2 * R], [a0 - 30, -lane]);
-        return { o, bay: f.bay, inside: false, k0: run.s.knocked.length, k: 0, line: line.map(([a, l]) => ahead(o, a, l)) };
+        const o = pose(w, step.at), f = w.ids.features.get(step.barrels);
+        if (!f) throw new Error(`no feature ${step.barrels}`);
+        // The suggested line: in along the road, a half circle of radius R on the open side, back out parallel.
+        const R = 15, line = [[-40, 0], [0, 0]];
+        for (let k = 1; k <= 12; k++) { const t = Math.PI * k / 12; line.push([R * Math.sin(t), -R + R * Math.cos(t)]); }
+        line.push([-30, -2 * R]);
+        return { o, k0: run.s.knocked.length, inside: false, k: 0, line: line.map(([a, l]) => ahead(o, a, l)) };
       },
       tick(run, step, st) {
-        const s = run.s, [a, l] = local(st.o, s.x, s.y), [a0, l0, a1, l1] = st.bay;
+        const s = run.s, [a, l] = local(st.o, s.x, s.y);
         // Progress along the suggested line: a point is passed once the rig is near it or beyond it.
         while (st.k < st.line.length - 1) {
           const [px, py] = st.line[st.k], [qx, qy] = st.line[st.k + 1];
           if (dist(s.x, s.y, px, py) > 8 && (s.x - px) * (qx - px) + (s.y - py) * (qy - py) < 0) break;
           st.k++;
         }
-        if (a >= a0 && a <= a1 && l >= l0 && l <= l1) st.inside = true;
-        if (!st.inside || a > a0 - 2 || Math.cos(s.th - st.o.heading) > -0.5) return null;
+        if (Math.abs(a) < 30 && Math.abs(l) < 40) st.inside = true;
+        if (!st.inside || a > 0 || Math.cos(s.th - st.o.heading) > -0.5 || Math.abs(l) < 15) return null;
         const n = s.knocked.length - st.k0;
         return { value: n, unit: n === 1 ? 'barrel' : 'barrels', verdict: grade(n, [0, 1, 3]) };
       },
@@ -678,34 +707,42 @@
 
     stopbox: {
       label: 'Stop box',
-      begin: (run, step, w) => ({ box: pose(w, step.at), len: step.len || 6, moved: false }),
+      begin(run, step, w) {
+        const box = pose(w, step.at);
+        return { box, len: step.len || 6, moved: false, approach: ahead(box, -40) };
+      },
       tick(run, step, st) {
-        const s = run.s, [fx, fy] = front(s), [a] = local(st.box, fx, fy);
+        const s = run.s, [a] = local(st.box, s.x, s.y);
         if (Math.abs(s.v) > 1) st.moved = true;
         if (!st.moved || !stopped(s) || a < -st.len / 2 - 8) return null;
         const precision = m2(Math.abs(a));
         return { value: precision, unit: 'm', precision, verdict: grade(precision, [0.5, 1.5, st.len / 2]) };
       },
-      goals: (run, st) => [pt(st.box)],
+      goals: (run, st) => [st.approach, pt(st.box)],
       detail(run, st) {
-        const [fx, fy] = front(run.s), [a] = local(st.box, fx, fy);
+        const [a] = local(st.box, run.s.x, run.s.y);
         return Math.abs(a) < 60 ? (a < 0 ? `${m1(-a)} m to the line` : `${m1(a)} m past`) : null;
       },
     },
 
     sprint: {
       label: '0–60 mph',
-      begin: (run, step, w) => ({ t: null, end: pose(w, step.to) }),
+      begin: (run, step, w) => ({ t: null, ready: false, from: pose(w, step.from), end: pose(w, step.to) }),
       tick(run, step, st) {
         const s = run.s;
-        if (st.t === null) { if (st.ready && s.v > 0.3) st.t = s.time; st.ready = st.ready || Math.abs(s.v) < 0.3; return null; }
+        if (st.t === null) {
+          const at = dist(s.x, s.y, st.from.x, st.from.y) < 12 && Math.abs(wrap(s.th - st.from.heading)) < 0.35;
+          if (st.ready && s.v > 0.3) st.t = s.time;
+          st.ready = at && Math.abs(s.v) < 0.3;
+          return null;
+        }
         if (s.v < step.mph * MPH) return null;
         const sec = m2(s.time - st.t);
         return { value: sec, unit: 's', verdict: grade(sec, step.grades || [8, 10, 13]) };
       },
-      goals: (run, st) => [pt(st.end)],
+      goals: (run, st) => st.t === null ? [ahead(st.from, -30), pt(st.from)] : [pt(st.end)],
       timer: (run, st, step) => st.t === null ? null : { label: step.label || '0–60', sec: m1(run.s.time - st.t) },
-      detail: (run, st) => st.t === null && !st.ready ? 'Come to a stop first' : `${Math.round(Math.max(0, run.s.v) / MPH)} mph`,
+      detail: (run, st) => st.t === null ? (st.ready ? 'Floor it' : 'Stop on the start line') : `${Math.round(Math.max(0, run.s.v) / MPH)} mph`,
     },
 
     timed: {
@@ -924,7 +961,7 @@
     return run;
   }
 
-  const api = { LIST, create, update, objective, route, result, snapshot, restore, world, step, path, COURSE, KINDS };
+  const api = { LIST, create, update, objective, route, result, snapshot, restore, world, step, path, KINDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Missions = api;
 })(this);

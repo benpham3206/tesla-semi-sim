@@ -189,7 +189,7 @@ function pathSpeed(s, pts, near, vmax, stopAtEnd) {
   }
   if (stopAtEnd) v = Math.min(v, Math.sqrt(2 * aDec * 0.6 * Math.max(0, total - near.s - 0.3)));
   const road = Sim.roadAt(W, s.x, s.y);
-  return Math.min(v, road && road.speed ? road.speed : 15 * MPH);
+  return Math.min(v, (road && road.speed ? road.speed : 15 * MPH) + 4 * MPH);   // a driver in a hurry, inside the 8 mph warning margin
 }
 
 // Forward along pts at up to vmax; stops at the end if asked.
@@ -282,12 +282,13 @@ const MANEUVERS = {
   },
   uturn: (bot, s, run) => forward(bot, s, resample(Missions.route(run)), 3.2, false),
   sprint(bot, s, run, st) {
-    const r = resample(Missions.route(run)), { steer } = pursue(s, r, clamp(0.8 * s.v + 8, 8, 30));
+    const r = resample(Missions.route(run));
+    if (st.t === null && !st.ready) return forward(bot, s, r, 30, true);
+    const { steer } = pursue(s, r, clamp(0.8 * s.v + 8, 8, 30));
     return st.t === null && Math.abs(s.v) > 0.3 ? { steer, ...pedals(bot, s, 0) } : { steer, throttle: 1, brake: 0 };
   },
   stopbox(bot, s, run, st) {
-    const r = Missions.route(run), o = [st.box.x, st.box.y, st.box.heading];
-    const [a] = local(o, [s.x + P.tractorFront * Math.cos(s.th), s.y + P.tractorFront * Math.sin(s.th)]);
+    const r = Missions.route(run), o = [st.box.x, st.box.y, st.box.heading], [a] = local(o, [s.x, s.y]);
     const pts = resample(r.length > 1 ? r : [[s.x, s.y], ahead(o, 5)]);
     const look = clamp(0.8 * Math.abs(s.v) + 6, 5, 30), { steer, near } = pursue(s, pts, look);
     const vt = a > -0.2 ? 0 : Math.min(pathSpeed(s, pts, near, 30, false), Math.sqrt(2 * 1.0 * Math.max(0, -a - 0.2)));
@@ -305,7 +306,7 @@ const MANEUVERS = {
       const r = Missions.route(run);
       if (dist([s.x, s.y], st.approach) > 60 && r.length > 2) return forward(bot, s, resample(r.slice(0, -1)), 30, false);
       if (Math.abs(s.v) > 3) return { steer: 0, ...pedals(bot, s, 2.5) };
-      const back = ahead(o, -18), path = plan(s, [back[0], back[1], o[2]], s.coupled ? 20 : 9);
+      const back = ahead(o, -32), path = plan(s, [back[0], back[1], o[2]], s.coupled ? 20 : 9);
       bot.m.path = resample((path || [[s.x, s.y], back]).concat([[o[0], o[1]]]), 1);
     }
     const { steer, remain } = pursue(s, bot.m.path, 4);
@@ -349,7 +350,8 @@ function drive(id, { snapshotAt = null, inputs = null } = {}) {
     if (TRACE && frames % 120 === 0) trace(run, st, bot.m.phase || '');
     // Watchdog: three sim minutes in one step without moving 30 m means the bot is stuck.
     if (run.step !== lastStep || dist(mark, [run.s.x, run.s.y]) > 30) { lastStep = run.step; lastProgress = run.s.time; mark = [run.s.x, run.s.y]; }
-    if (run.s.time - lastProgress > 180) { notes.push(`stuck in ${st.kind} ${st.id}`); break; }
+    if (run.s.time - lastProgress > 180) { const g = Sim.gradient(W, run.s.x, run.s.y), last = log[log.length - 1] || {};
+      notes.push(`stuck in ${st.kind} ${st.id} grade ${(Math.hypot(g[0], g[1]) * 100).toFixed(0)}% throttle ${(last.throttle ?? 0).toFixed(2)} brake ${(last.brake ?? 0).toFixed(2)} drive ${run.s.drive} offRoad ${run.s.offRoad} hits ${run.s.collisions}`); break; }
   }
   return { run, notes, frames, us: us / frames, log };
 }

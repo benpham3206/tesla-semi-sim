@@ -137,6 +137,7 @@
   // {x0, y0, cell, nx, ny, z: row-major}. Every query goes through a uniform grid built once per world object,
   // so a step costs the same anywhere on a large map.
 
+  const MAX_GRADE = 0.08;
   const CELL = 64;      // m, grid cell
   const REACH = 12;     // m beyond a road or paved edge over which its z fades into the terrain
   const INDEX = new WeakMap();
@@ -303,7 +304,7 @@
     const ix = index(world), c = ix.at(x, y);
     let reach = 0, ws = 0, zs = 0;
     const add = (d, e, z) => {
-      const base = e <= 0 ? 1 : fade(e), w = base * Math.exp(-d / 3);
+      const base = e <= 0 ? 1 : fade(e), w = base * Math.exp(-d / 8);
       reach = Math.max(reach, base); ws += w; zs += w * z;
     };
     for (const p of c.paved) {
@@ -329,8 +330,12 @@
   // Grade as [dz/dx, dz/dy], by central differences over 3 m.
   function gradient(world, x, y) {
     const h = 1.5;
-    return [(elevation(world, x + h, y) - elevation(world, x - h, y)) / (2 * h),
-      (elevation(world, x, y + h) - elevation(world, x, y - h)) / (2 * h)];
+    const gx = (elevation(world, x + h, y) - elevation(world, x - h, y)) / (2 * h);
+    const gy = (elevation(world, x, y + h) - elevation(world, x, y - h)) / (2 * h);
+    // Surveyed roads and pads meet at seams where the blend is steeper than any real road (up to 50% in the
+    // generated map). Cap the slope the dynamics see at 8%, above any grade on this map's real roads, so a seam never stalls a reversing truck.
+    const k = Math.min(1, MAX_GRADE / (Math.hypot(gx, gy) || 1));
+    return [gx * k, gy * k];
   }
 
   function inBumps(b, x, y) {
