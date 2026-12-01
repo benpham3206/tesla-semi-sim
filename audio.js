@@ -198,11 +198,12 @@ export function buildEngine(c, P) {
         amp.gain.setTargetAtTime(0, t + 0.02, cue.len / 4);
         return;
       }
-      const src = node(c.createBufferSource, { buffer: noise }, filter('bandpass', cue.noise[0], 1.15, amp));
+      const band = filter('bandpass', cue.noise[0], 1.15, amp), src = node(c.createBufferSource, { buffer: noise }, band);
+      band.frequency.setValueAtTime(cue.noise[0], t); band.frequency.exponentialRampToValueAtTime(cue.noise[1], t + cue.len);
       amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(cue.level, t + 0.008);
       amp.gain.exponentialRampToValueAtTime(0.001, t + cue.len);
       src.start(t, Math.random() * 1.5, cue.len);
-      src.onended = () => { src.disconnect(); amp.disconnect(); };
+      src.onended = () => { src.disconnect(); band.disconnect(); amp.disconnect(); };
     },
   };
   return engine;
