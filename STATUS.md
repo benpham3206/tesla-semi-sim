@@ -79,6 +79,10 @@ A reviewer saw mission 1 stay at 0 mph with W held. Through the real page (board
 | Chase yaw lag | uncapped | capped at 0.3 rad |
 | Cab head yaw into a full-lock turn | none | 0.075 rad; 0 with reduced motion |
 
+### Cockpit UI pass (2026-12-01)
+
+The HUD and cab nav read one next-manoeuvre and route-remaining value (`ui.js`), so the pill and cab screen agree. The section timer is a row in the objective card. Camera, sound and pause are 22 px icon buttons; Brake, Go and Steer keep one size in every view. Results drop empty or repeated highlights and lead with pay. The board scales at 1440×900 and shows 6 rows at 420 px height. Merged with the drive-feel and map/mission streams without conflicts; `tests/cockpit.test.js` needed no change. Not checked: very long nav text, real touch devices, reduced motion on the new UI.
+
 ### Next bottleneck
 
 Play every mission by hand on the bar devices and tune fairness: par times, docking tolerances and warnings.
