@@ -116,7 +116,9 @@ Boot time: 3.7 s against 3 s on Fast 4G. Then a full career run and an iOS inter
 
 Player-facing, robust-state and brand streams are merged. `make verify check test build` and `node tests/cockpit.test.js` pass; `dist/` (44 files precached) served offline logged zero console or CSP errors at 844x390 touch and 1440x900 across board, first-run tip, settings, cab HUD, results and credits.
 
-Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3 s); units in `cab.js`, `missions.js` and `audio.js`; owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix); full career memory run. Next bottleneck: boot time.
+Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3 s); owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix); full career memory run. Next bottleneck: boot time.
+
+Units and strings: `cab.js` and `audio.js` now take words and units from `ui.js` (`T.cab`, `T.sound*`, `fmt`); `ui.js` converts mph in mission text, and kWh/mi, for km/h players. Results highlights marked good carry a check mark. Distance counters no longer roll in a leading 0 (the "005 m" frame). Checked by `make verify check test build` and `node tests/cockpit.test.js`; metric mode not viewed in a browser.
 
 ## Evidence
 

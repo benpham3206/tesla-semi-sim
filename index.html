@@ -486,7 +486,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
 import * as T from 'three';
-import { createUI, T as words, settings } from './ui.js';
+import { createUI, T as words, settings, fmt } from './ui.js';
 import { buildWorld } from './world.js';
 import { buildCab } from './cab.js';
 import { createAudio } from './audio.js';
@@ -613,7 +613,7 @@ function toast(msg, ms = 2200) {
 }
 
 // ---------- Audio wiring (audio.js owns the sound) ----------
-const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS });
+const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS, words });
 // ---------- end audio wiring ----------
 
 // ---------- Career UI (ui.js): board, brief, HUD, pause, results and the saved run ----------
@@ -731,7 +731,7 @@ const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
 // ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
-const cabInt = buildCab(T, { params: P, map: window.GameMap });
+const cabInt = buildCab(T, { params: P, map: window.GameMap, words: words.cab, fmt });
 cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
 const extCab = [cab, shield, sideWin];
 // nav feed for the right screen: the mission route, target and objective text from ui.js.
