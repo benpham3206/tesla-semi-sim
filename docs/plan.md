@@ -55,7 +55,7 @@ The quality bar is an official Tesla release. The game must still never present 
   - [ ] Audio recovers after interruptions such as calls, Siri or another app. Passes in Chrome; iOS needs the owner's check.
 - [ ] **Performance.**
   - [x] 120 Hz ProMotion paced correctly (simulated 120 Hz vsync; owner to confirm on a ProMotion device).
-  - [ ] First interactive frame under 3 s on a mid phone over 4G, measured. Measured 3.7 s (Fast 4G) and 6.7 s (Slow 4G) at 4x CPU in SwiftShader.
+  - [ ] First interactive frame under 3 s on a mid phone over 4G, measured. Measured 3.1-3.4 s (Fast 4G) and 5.5-5.9 s (Slow 4G) at 4x CPU in SwiftShader on a loaded machine.
   - [ ] No thermal throttling over a 20-minute mission on an iPhone (owner check).
   - [ ] Memory stable over a full career run. Stable over two rounds of three missions, each driven briefly.
 - [ ] **Offline install.** A service worker caches the game so it launches from the home screen without network.

@@ -223,11 +223,14 @@ async function boot() {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     let bytes = 0; cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; });
     await page.goto(URL_);
-    await page.waitForFunction(() => window.ui?.screen === 'board' && window.renderer?.info.render.frame > 0
+    // index.html marks 'first-frame' when the second frame starts: the first is on screen and input is answered.
+    // Polling from here is late by whatever long task holds the page, so the mark is the time; the poll is for scale.
+    await page.waitForFunction(() => window.ui?.screen === 'board' && performance.getEntriesByName('first-frame').length
       && document.getElementById('go').getBoundingClientRect().width > 0, null, { timeout: 120000, polling: 50 });
-    const ms = Math.round(await page.evaluate(() => performance.now())), kb = Math.round(bytes / 1024);
-    results.boot[name] = { firstInteractiveMs: ms, transferKB: kb };
-    check(true, `boot: first interactive frame at ${ms} ms, ${kb} KB over ${name}, CPU x4`);
+    const [ms, seen] = (await page.evaluate(() => [performance.getEntriesByName('first-frame')[0].startTime, performance.now()])).map(Math.round);
+    const kb = Math.round(bytes / 1024);
+    results.boot[name] = { firstInteractiveMs: ms, seenMs: seen, transferKB: kb };
+    check(true, `boot: first interactive frame at ${ms} ms (seen by the probe at ${seen} ms), ${kb} KB over ${name}, CPU x4`);
     await context.close();
   }
 }

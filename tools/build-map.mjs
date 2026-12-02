@@ -1059,6 +1059,22 @@ function buildTerrain(bounds, roads, paved, buildings) {
 
 // ---------------------------------------------------------------- output
 
+// Terrain packing. predict() is the plane through the left, upper and upper-left samples; edges use the one
+// neighbour they have. unpackTerrain is written into map.js as source, so it uses only what map.js may use.
+function predict(d, i, nx) {
+  const x = i % nx;
+  return !x ? (i >= nx ? d[i - nx] : 0) : i < nx ? d[i - 1] : d[i - 1] + d[i - nx] - d[i - nx - 1];
+}
+function unpackTerrain(bytes, n, nx) {
+  const d = new Int16Array(n);
+  for (let i = 0, k = 0; i < n; i++) {
+    const v = bytes[k++], x = i % nx;
+    if (v === 128) { d[i] = bytes[k] | bytes[k + 1] << 8; k += 2; continue; }
+    d[i] = (!x ? (i >= nx ? d[i - nx] : 0) : i < nx ? d[i - 1] : d[i - 1] + d[i - nx] - d[i - nx - 1]) + (v << 24 >> 24);
+  }
+  return d;
+}
+
 const j = v => JSON.stringify(v);
 
 function emit(map, meta) {
@@ -1066,8 +1082,18 @@ function emit(map, meta) {
     + `\n        pts: ${j(r.pts)} },`;
   const building = b => `      { id: ${j(b.id)}, name: ${j(b.name)}, kind: ${j(b.kind)}, h: ${b.h}, z: ${b.z},`
     + `\n        poly: ${j(b.poly)} },`;
-  const terrainB64 = Buffer.from(map.terrain.data.buffer, map.terrain.data.byteOffset,
-    map.terrain.data.byteLength).toString('base64');
+  // Each sample is stored as its difference from the plane through its left, upper and upper-left neighbours. The
+  // ground is smooth, so almost every difference fits one signed byte, and the text gzips to about half the size of
+  // the raw Int16 grid; it is the largest part of the first download. Byte 0x80 escapes to the raw Int16 sample.
+  const { data, nx } = map.terrain, packed = [];
+  for (let i = 0; i < data.length; i++) {
+    const r = data[i] - predict(data, i, nx);
+    if (r > -128 && r < 128) packed.push(r & 255); else packed.push(128, data[i] & 255, (data[i] >> 8) & 255);
+  }
+  const terrainB64 = Buffer.from(packed).toString('base64');
+  // Round trip here, so a change to either side of the code fails the build rather than the ground.
+  const unpacked = unpackTerrain(Buffer.from(terrainB64, 'base64'), data.length, nx);
+  if (unpacked.some((v, i) => v !== data[i])) throw new Error('terrain packing does not round-trip');
 
   return `// Giga Nevada, the Tahoe-Reno Industrial Center and I-80 at real scale: data only, shared by physics,
 // missions and rendering. See docs/adr/0001-factory-career.md for the contract.
@@ -1084,8 +1110,8 @@ function emit(map, meta) {
 (function (root) {
   'use strict';
 
-  // Terrain between the roads: Int16 decimetres above the z datum, base64 of a little-endian
-  // (nx * ny) grid, row 0 at y0 and column 0 at x0, spaced \`cell\` metres. MAP.heightAt(x, y) reads it.
+  // Terrain between the roads: Int16 decimetres above the z datum on an (nx * ny) grid, row 0 at y0 and column 0
+  // at x0, spaced \`cell\` metres, packed as signed-byte residuals (see unpackTerrain). MAP.heightAt(x, y) reads it.
   const TERRAIN = ${j(terrainB64)};
 
   const MAP = {
@@ -1135,7 +1161,8 @@ ${map.buildings.map(building).join('\n')}
 
   const bytes = typeof Buffer !== 'undefined' ? Uint8Array.from(Buffer.from(TERRAIN, 'base64'))
     : Uint8Array.from(atob(TERRAIN), function (c) { return c.charCodeAt(0); });
-  MAP.terrain.data = new Int16Array(bytes.buffer);
+  // Each byte is the sample's difference from left + up - upper-left; byte 0x80 escapes to a raw little-endian Int16.
+  MAP.terrain.data = (${unpackTerrain.toString().replace(/\n/g, '\n  ')})(bytes, MAP.terrain.nx * MAP.terrain.ny, MAP.terrain.nx);
 
   // Ground height at any point, bilinear between samples and clamped at the edge of the field.
   MAP.heightAt = function (x, y) {
