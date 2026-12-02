@@ -84,10 +84,13 @@
     });
 
     // Graded ground h, the drivable surface (NaN off it), clearance to anything built or drivable, and distance to the
-    // river centre line at (x, y). Allocation-free: callers read the returned object before the next call.
+    // river centre line at (x, y). Where drivable surfaces overlap (a junction, an overpass, a yard road over an
+    // apron), the one nearest ref is the one here; a wheel passes its last height, so it stays on the surface it is on.
+    // Without ref, the one nearest the natural ground. Allocation-free: callers read the returned object before the
+    // next call.
     const G = { h: 0, surf: 0, clear: 0, river: 0 };
-    function sample(x, y) {
-      const raw = MAP.heightAt(x, y);
+    function sample(x, y, ref) {
+      const raw = MAP.heightAt(x, y), aim = ref === undefined ? raw : ref;
       let h = raw, surf = NaN, best = Infinity, clear = Infinity, river = Infinity, nearD = Infinity, nearZ = 0;
       const list = cells.get(cellKey(x, y));
       if (list) for (let n = 0; n < list.length; n++) {
@@ -100,8 +103,7 @@
         }
         if (c.river) river = Math.min(river, d); else clear = Math.min(clear, d - c.edge);
         if (c.lift === c.lift) {
-          // Where drivable surfaces overlap (junctions, an overpass), the one nearest the natural ground is the one here.
-          if (d <= c.edge && Math.abs(z - raw) < best) { best = Math.abs(z - raw); surf = z + c.lift; }
+          if (d <= c.edge && Math.abs(z - aim) < best) { best = Math.abs(z - aim); surf = z + c.lift; }
           if (d - c.edge < nearD) { nearD = d - c.edge; nearZ = z + c.sink; }
         }
         if (d < c.flat + c.blend) h += (z + c.sink - h) * (d <= c.flat ? 1 : 1 - smoothstep(c.flat, c.flat + c.blend, d));
@@ -121,9 +123,9 @@
       return d + (c - d) * (1 - u) + (b - d) * (1 - v);
     }
 
-    // What a wheel stands on: the drawn road or apron where there is one, else the drawn ground.
-    function heightAt(x, y) {
-      const s = sample(x, y).surf;
+    // What a wheel stands on: the drawn road or apron where there is one, else the drawn ground. ref: see sample().
+    function heightAt(x, y, ref) {
+      const s = sample(x, y, ref).surf;
       return s === s ? s : ground(x, y);
     }
 

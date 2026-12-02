@@ -12,7 +12,7 @@
 //           man and rem come from ui.js, the one source the objective pill also reads, so the two never disagree
 //   words   the cab strings (ui.js T.cab); fmt  { speed(mps), speedUnit(), distance(m), metric() } in the player's units, also from ui.js
 // Screens redraw only when a shown value changes, and at most every 66 ms. renderViews draws the right screen's three
-// camera views at the same pace; call it before the main render while the cab is on screen.
+// camera views at the same pace, one per frame; call it before the main render every frame the cab is on screen.
 
 const MIN_GAP = 0.066;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -165,7 +165,7 @@ export function buildCab(T, { params: P, words: W_, fmt }) {
   const rrect = (g, x, y, w, h, r, fill) => { g.fillStyle = fill; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
 
   // Air system: two tanks (primary and secondary) charged by the compressor between its cut-in and cut-out pressures.
-  // Each brake application vents a little air; supply reads the line from the compressor.
+  // Each brake application vents a little air.
   const CUT_IN = 105, CUT_OUT = 125;   // psi
   const air = { p: 121, s: 120, pumping: false, lastBrake: 0 };
   function airStep(s, dt) {
@@ -197,6 +197,8 @@ export function buildCab(T, { params: P, words: W_, fmt }) {
   function drawLeft(s, nav) {
     const spd = fmt.speed(s.v), pct = Math.round(s.batteryKWh / P.batteryKWh * 100), gear = s.gear < 0 ? 'R' : 'D';
     const braking = (s.brakeTractor || 0) > 0.05, held = braking && Math.abs(s.v) < 0.05;
+    // Supply is the compressor's side, ahead of the tank protection valves. The real trucks show it at 163 to 171 psi
+    // while the tanks read about 120, so it is drawn at that observed ratio, not at the tanks' cut-out.
     const loads = axleLoads(s), supply = Math.round(Math.max(air.p, air.s) * 1.36);
     const key = [spd, gear, pct, Math.round(air.p), Math.round(air.s), supply, s.coupled ? 1 : 0, held ? 1 : 0, nav?.limit ?? '', loads.join(), Math.floor(clockMin), fmt.speedUnit()].join('|');
     if (key === lKey.v) return false;
@@ -410,17 +412,20 @@ export function buildCab(T, { params: P, words: W_, fmt }) {
     return true;
   }
 
-  // The camera views render at the screen's pace, only while the cab is on screen. The cab interior is swapped for the
-  // white exterior meanwhile, so the mirrors see the cab's flank and no camera sees its own screen.
-  let viewsDue = false;
+  // The camera views render at the screen's pace, only while the cab is on screen: one view per frame, so a frame
+  // pays for one extra scene pass, never three. They take turns, so a slow frame rate still updates every view.
+  // The cab interior is swapped for the white exterior meanwhile, so the mirrors see the cab's flank and no camera
+  // sees its own screen.
+  let viewsDue = 0, next = 0;
   function renderViews(renderer, scene, showExterior) {
     if (!viewsDue) return;
-    viewsDue = false;
+    viewsDue--;
+    const v = views[next]; next = (next + 1) % views.length;
     const prevTarget = renderer.getRenderTarget(), autoShadow = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;   // the main view's shadow maps are current; three more passes would only cost
     group.visible = false; showExterior(true);
     rig.updateWorldMatrix(true, true);
-    for (const v of views) { renderer.setRenderTarget(v.target); renderer.render(scene, v.cam); }
+    renderer.setRenderTarget(v.target); renderer.render(scene, v.cam);
     renderer.setRenderTarget(prevTarget); renderer.shadowMap.autoUpdate = autoShadow;
     group.visible = true; showExterior(false);
   }
@@ -436,7 +441,7 @@ export function buildCab(T, { params: P, words: W_, fmt }) {
       clock += dt; clockMin += dt / 60;
       airStep(s, dt);
       if (clock - lastDraw < MIN_GAP) return;
-      lastDraw = clock; viewsDue = true;
+      lastDraw = clock; viewsDue = views.length;
       if (drawLeft(s, nav)) texL.needsUpdate = true;
       if (drawRight(s, nav)) texR.needsUpdate = true;
     },

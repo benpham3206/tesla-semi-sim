@@ -124,14 +124,15 @@ function lanes(MAP, roadClass) {
     const pts = r.pts, cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
     const len = cum.at(-1); if (len < 150) continue;
-    const n = Math.ceil(len / STEP) + 1, x = new Float32Array(n), y = new Float32Array(n);
+    const n = Math.ceil(len / STEP) + 1, x = new Float32Array(n), y = new Float32Array(n), z = new Float32Array(n);
     for (let k = 0, i = 0; k < n; k++) {
       const s = Math.min(len, k * STEP);
       while (i < pts.length - 2 && cum[i + 1] < s) i++;
       const t = (s - cum[i]) / (cum[i + 1] - cum[i] || 1);
       x[k] = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t; y[k] = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t;
+      z[k] = pts[i][2] + (pts[i + 1][2] - pts[i][2]) * t;
     }
-    const road = { id: r.id, len, n, x, y, speed: r.speed };
+    const road = { id: r.id, len, n, x, y, z, speed: r.speed };
     const h = r.width / 2;
     if (cls.oneWay) {   // same layout as world.js paints: lanes counted from the yellow left edge
       const count = Math.max(1, Math.min(3, Math.floor((r.width - 1) / LANE))), inner = clamp((r.width - count * LANE) / 3, 0.3, 1.2);
@@ -166,12 +167,12 @@ function pose(lane, s) {
   let tx = r.x[b] - r.x[a], ty = r.y[b] - r.y[a]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
   const nx = ty, ny = -tx;   // left of the road's own direction
   const ox = x + nx * lane.off * lane.dir, oy = y + ny * lane.off * lane.dir;
-  return [ox, oy, lane.dir > 0 ? Math.atan2(ty, tx) : Math.atan2(-ty, -tx)];
+  return [ox, oy, lane.dir > 0 ? Math.atan2(ty, tx) : Math.atan2(-ty, -tx), r.z[k] + (r.z[k + 1] - r.z[k]) * t];
 }
 
-// createTraffic(scene, MAP, ground, roadClass, { count }) -> { update(dt, player), movers, count }.
+// createTraffic(scene, MAP, ground, roadClass, { count, maxGrade }) -> { update(dt, player), reset(), movers, count }.
 // player: { x, y, th, v, shapes: [[x, y]...][] } (the rig's outlines, from sim.js).
-export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed = 7 } = {}) {
+export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed = 7, maxGrade = 0.08 } = {}) {
   let rs = seed >>> 0 || 1;
   const rand = () => { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; return (rs >>> 0) / 4294967296; };
   const pick = list => list[Math.floor(rand() * list.length)];
@@ -227,12 +228,17 @@ export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed 
       }
     }
     if (player) {
+      // Points every metre or so along each edge of the player's outlines, so a trailer across the lane counts even
+      // when all four of its corners are outside it.
       const fx = Math.cos(h), fy = Math.sin(h);
-      for (const sh of player.shapes) for (const [qx, qy] of sh) {
-        const dx = qx - x, dy = qy - y, along = dx * fx + dy * fy, lat = -dx * fy + dy * fx;
-        if (along > 0 && along < LOOK && Math.abs(lat) < c.K.width / 2 + 0.6) {
-          const g = along - c.K.front;
-          if (g < gap) { gap = g; lead = Math.max(0, player.v * Math.cos(player.th - h)); }
+      for (const sh of player.shapes) for (let i = 0; i < sh.length; i++) {
+        const [ax, ay] = sh[i], [bx, by] = sh[(i + 1) % sh.length], n = Math.ceil(Math.hypot(bx - ax, by - ay));
+        for (let k = 0; k < n; k++) {
+          const dx = ax + (bx - ax) * k / n - x, dy = ay + (by - ay) * k / n - y, along = dx * fx + dy * fy, lat = -dx * fy + dy * fx;
+          if (along > 0 && along < LOOK && Math.abs(lat) < c.K.width / 2 + 0.6) {
+            const g = along - c.K.front;
+            if (g < gap) { gap = g; lead = Math.max(0, player.v * Math.cos(player.th - h)); }
+          }
         }
       }
     }
@@ -269,13 +275,16 @@ export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed 
     }
   }
 
-  // Sets a body on the ground on three contacts and writes its instances; adds its outline to movers.
-  function setOn(name, x, y, heading, len, counts, paint) {
+  // Sets a body on the road on three contacts and writes its instances. ref is its lane's road height, so where roads
+  // overlap (an interchange) the body stays on its own road. Where two roads meet at different heights, a contact can
+  // still land on the other one, so the lean is capped at the steepest grade the dynamics allow.
+  const lean = (dz, d) => Math.atan(clamp(dz / d, -maxGrade, maxGrade));
+  function setOn(name, x, y, heading, len, counts, paint, ref) {
     const c = Math.cos(heading), n = Math.sin(heading), m = meshes[name], i = counts[name] = (counts[name] || 0);
-    const e = ground.heightAt(x, y), w = 1.1;
-    const left = ground.heightAt(x - n * w, y + c * w), right = ground.heightAt(x + n * w, y - c * w);
+    const e = ground.heightAt(x, y, ref), w = 1.1;
+    const left = ground.heightAt(x - n * w, y + c * w, ref), right = ground.heightAt(x + n * w, y - c * w, ref);
     dummy.position.set(x, (left + right) / 2, y);
-    dummy.rotation.set(Math.atan((right - left) / (2 * w)), -heading, Math.atan((ground.heightAt(x + c * len, y + n * len) - e) / len));
+    dummy.rotation.set(lean(right - left, 2 * w), -heading, lean(ground.heightAt(x + c * len, y + n * len, ref) - e, len));
     dummy.updateMatrix();
     m.paint.setMatrixAt(i, dummy.matrix); m.fixed.setMatrixAt(i, dummy.matrix);
     m.paint.setColorAt(i, color.set(paint));
@@ -286,19 +295,21 @@ export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed 
     movers.push([[front, h], [-rear, h], [-rear, -h], [front, -h]].map(([a, b]) => [x + a * c - b * n, y + a * n + b * c]));
   }
   function draw(c, counts, h) {
-    const [x, y] = pose(c.lane, c.s), K = c.K;
-    setOn(c.kind, x, y, h, 4, counts, c.paint);
+    const [x, y, , z] = pose(c.lane, c.s), K = c.K;
+    setOn(c.kind, x, y, h, 4, counts, c.paint, z);
     outline(x, y, h, K.front, K.rear, K.width);
     if (!K.trailer) return;
     // The trailer hangs from the fifth wheel and its tandem follows the lane behind: the heading points from a lane
     // point one axle-length back to the hitch, which tracks a curve the way a real trailer cuts it.
     const hx = x + Math.cos(h) * K.hitch, hy = y + Math.sin(h) * K.hitch, [bx, by] = pose(c.lane, Math.max(0, c.s + K.hitch - TRAILER.axle));
     const th = Math.atan2(hy - by, hx - bx);
-    setOn('trailer', hx, hy, th, -TRAILER.axle, counts, c.trailerPaint);
+    setOn('trailer', hx, hy, th, -TRAILER.axle, counts, c.trailerPaint, z);
     outline(hx - Math.cos(th) * (TRAILER.length / 2 - TRAILER.kingpin), hy - Math.sin(th) * (TRAILER.length / 2 - TRAILER.kingpin), th, TRAILER.length / 2, TRAILER.length / 2, TRAILER.width);
   }
 
-  return { update, movers, get count() { return cars.length; } };
+  // A new run starts with an empty road: no car left over from the last run's place.
+  function reset() { for (const c of cars.slice()) leave(c); movers.length = 0; }
+  return { update, reset, movers, get count() { return cars.length; } };
 }
 
 // Builds every kind's instanced meshes once: the painted body takes a colour per instance, the rest its own.

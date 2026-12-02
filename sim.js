@@ -390,8 +390,8 @@
     return out;
   }
 
-  // Whether a convex polygon overlaps any obstacle box.
-  function blocked(world, poly) {
+  // Whether a convex polygon overlaps any obstacle box, or with `moving`, any vehicle in traffic.
+  function blocked(world, poly, moving = true) {
     const ix = index(world), stamp = ++ix.stamp;
     for (const c of ix.cellsIn(aabb(poly))) {
       for (const box of c.boxes) {
@@ -401,7 +401,7 @@
       }
     }
     // Moving traffic: convex outlines the browser refreshes every frame. Node runs have none.
-    for (const m of world.movers || []) if (overlap(poly, m)) return true;
+    if (moving) for (const m of world.movers || []) if (overlap(poly, m)) return true;
     return false;
   }
 
@@ -885,7 +885,7 @@
   }
 
   const api = {
-    PARAMS, LOADS, WORLD, MPH, createState, step, hitch, tractorShape, trailerShape, trailerBox, trailerRear, mass,
+    PARAMS, LOADS, WORLD, MPH, MAX_GRADE, createState, step, hitch, tractorShape, trailerShape, trailerBox, trailerRear, mass,
     elevation, gradient, surface, roadAt, blocked,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

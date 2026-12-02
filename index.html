@@ -654,7 +654,7 @@ const uiHooks = {
   Missions, Sim, map: GameMap,
   drive(run, fresh) {
     s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
-    if (fresh) camMode = CAMS.indexOf(settings.camera);
+    if (fresh) { camMode = CAMS.indexOf(settings.camera); traffic.reset(); }
     running = true; document.body.classList.add('playing'); audio.unlock();
     if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
   },
@@ -707,7 +707,7 @@ const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shad
 cam.far = world.far;
 Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
 // Traffic on the public roads. Its outlines join the missions' collision world, so the rig can hit them.
-const traffic = createTraffic(scene, MAP, world, Ground.roadClass, { count: touchFirst ? 14 : 24 });
+const traffic = createTraffic(scene, MAP, world, Ground.roadClass, { count: touchFirst ? 14 : 24, maxGrade: Sim.MAX_GRADE });
 Missions.world(MAP).movers = traffic.movers;
 // ---- End world wiring ----
 
@@ -748,11 +748,23 @@ function makeTrailer(tail) {   // origin at the kingpin
 }
 // Sets a vehicle on the ground on three contacts: both ends of the axle at (x, y), and the axle len ahead (negative:
 // behind). Pitch follows the slope along the rig; roll follows it across, so neither side's wheels sink into a bank.
-function place(g, x, y, heading, len) {
-  const c = Math.cos(heading), n = Math.sin(heading), w = P.width / 2;
-  const left = elev(x - n * w, y + c * w), right = elev(x + n * w, y - c * w), e = (left + right) / 2;
-  g.position.set(x, e, y);
-  g.rotation.set(Math.atan((right - left) / P.width), -heading, Math.atan((elev(x + c * len, y + n * len) - e) / len));
+// Each wheel stays on the surface it is on where a yard road crosses an apron or roads overlap: it reads the height
+// nearest the rig's last one. After a jump (a restart, a new run) the rig lands on the surface nearest the ground.
+// Where two roads meet at different heights a contact can still land on the other one, so the lean is capped at the
+// steepest grade the dynamics feel (Sim.MAX_GRADE): what the driver sees matches what the truck does.
+// Suspension: the ground is drawn as flat facets, so the rig eases into each new slope over about 0.1 s rather than
+// snapping at a facet edge. After a jump it lands level with the ground at once.
+const lean = (dz, d) => Math.atan(clamp(dz / d, -Sim.MAX_GRADE, Sim.MAX_GRADE));
+function place(g, x, y, heading, len, dt) {
+  const c = Math.cos(heading), n = Math.sin(heading), w = P.width / 2, u = g.userData;
+  const ref = u.at && Math.hypot(x - u.at[0], y - u.at[1]) < 5 ? g.position.y : undefined;
+  const left = elev(x - n * w, y + c * w, ref), right = elev(x + n * w, y - c * w, ref), e = (left + right) / 2;
+  const roll = lean(right - left, P.width), pitch = lean(elev(x + c * len, y + n * len, ref) - e, len);
+  const k = ref === undefined ? 1 : 1 - Math.exp(-dt / 0.1);
+  u.roll = ref === undefined ? roll : u.roll + (roll - u.roll) * k;
+  u.pitch = ref === undefined ? pitch : u.pitch + (pitch - u.pitch) * k;
+  g.position.set(x, e, y); u.at = [x, y];
+  g.rotation.set(u.roll, -heading, u.pitch);
 }
 
 // Tractor: origin at the rear axle on the ground. body leans; wheels stay planted.
@@ -791,7 +803,6 @@ function lerpState(a, b, t) {
 // Cameras cut between views and ease within one. upAng is the heading that points up the screen, for the HUD arrow.
 // Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
 // Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
-const rig = { p: 0, r: 0 };   // the tractor's eased pitch and roll
 // Free look: drag the scene (mouse, trackpad or a finger off the controls) to look around; let go and the view eases
 // back to straight ahead. A drag across the whole window turns the view half way round. Chase and Cab only.
 const freeLook = { yaw: 0, pitch: 0, id: null, x: 0, y: 0 };
@@ -826,15 +837,8 @@ const _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), CAM_FWD
 function render(v, dt) {
   const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st), calm = !fullMotion.matches;
   clock += dt;
-  place(tractor, v.x, v.y, v.th, P.wheelbase);
-  // Suspension: the ground is drawn as flat facets, so the tractor eases into each new slope over about 0.1 s rather
-  // than snapping at a facet edge. A jump larger than any slope change (a restart) snaps.
-  const ks = 1 - Math.exp(-dt / 0.1);
-  for (const [axis, key] of [['x', 'r'], ['z', 'p']]) {
-    const d = tractor.rotation[axis] - rig[key];
-    tractor.rotation[axis] = rig[key] = Math.abs(d) > 0.2 ? tractor.rotation[axis] : rig[key] + d * ks;
-  }
-  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle);
+  place(tractor, v.x, v.y, v.th, P.wheelbase, dt);
+  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle, dt); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle, dt);
   front.forEach(w => { w.rotation.y = -s.delta; });
   // Squat and dive follow the tyres' drive or brake force, which is the change in speed plus gravity's pull along
   // the slope: a truck coasting downhill speeds up with no squat, and one holding speed uphill squats a little.

@@ -275,14 +275,14 @@
   }
 
   // Whether a rig can drive the straight line a-b: clear of buildings and barrels, and on a road or paved area
-  // except for `offroad` metres at its ends.
+  // except for `offroad` metres at its ends. Traffic passes, so it never blocks a route; otherwise the route flickers.
   function lineClear(w, a, b, offroad = 0) {
     const L = dist(a[0], a[1], b[0], b[1]);
     if (L < 0.5) return offroad > 0 || Sim.surface(w, a[0], a[1]) !== 'offroad';
     const h = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(h), s = Math.sin(h), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
     const half = L / 2, hw = 1.6;
     if (Sim.blocked(w, [[mx + half * c - hw * s, my + half * s + hw * c], [mx + half * c + hw * s, my + half * s - hw * c],
-      [mx - half * c + hw * s, my - half * s - hw * c], [mx - half * c - hw * s, my - half * s + hw * c]])) return false;
+      [mx - half * c + hw * s, my - half * s - hw * c], [mx - half * c - hw * s, my - half * s + hw * c]], false)) return false;
     if (w.barrels.some(r => segPoint(r.x, r.y, a[0], a[1], b[0], b[1]).d < hw + r.r + 1)) return false;
     for (let d = offroad; d <= L - offroad; d += 4) {
       if (Sim.surface(w, a[0] + c * d, a[1] + s * d) === 'offroad') return false;
