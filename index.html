@@ -8,240 +8,516 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.png">
-<title>Tesla Semi Sim</title>
+<link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/brand/icon-192.png">
+<meta name="description" content="A fan-made electric semi delivery game. Not affiliated with or endorsed by Tesla, Inc.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Semi Sim">
+<meta property="og:description" content="A fan-made electric semi delivery game. Couple a trailer, manage speed and battery, and back into the dock.">
+<meta property="og:url" content="https://tesla-semi-sim.vercel.app/">
+<meta property="og:image" content="https://tesla-semi-sim.vercel.app/assets/brand/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A white electric semi driving down a desert road.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Semi Sim">
+<meta name="twitter:description" content="A fan-made electric semi delivery game.">
+<meta name="twitter:image" content="https://tesla-semi-sim.vercel.app/assets/brand/og.jpg">
+<link rel="apple-touch-startup-image" href="assets/brand/splash-iphone-2556x1179.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="assets/brand/splash-iphone-2796x1290.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="assets/brand/splash-ipad-2388x1668.png" media="(device-width: 1194px) and (device-height: 834px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<link rel="apple-touch-startup-image" href="assets/brand/splash-ipad-2732x2048.png" media="(device-width: 1366px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<!-- The whole module graph, so it downloads alongside three.js instead of one round trip per import level. The
+     import map must come first: a preloaded module that imports 'three' resolves the name when it is fetched. -->
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+<link rel="modulepreload" href="vendor/three/three.module.min.js">
+<link rel="modulepreload" href="vendor/three/three.core.min.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="world.js">
+<link rel="modulepreload" href="cab.js">
+<link rel="modulepreload" href="audio.js">
+<link rel="modulepreload" href="vendor/three/addons/objects/Sky.js">
+<link rel="modulepreload" href="vendor/three/addons/utils/BufferGeometryUtils.js">
+<title>Semi Sim</title>
+<script>
+// Offline install. Only from a web host: service workers do not run from file:.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)))
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(error => console.warn('Offline install unavailable:', error)));
+</script>
 <style>
-  :root { --red: #e82127; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
+  :root { --red: #e31b22; --ink: #f2f4f7; --dim: #9aa3ad; --panel: rgba(12, 14, 18, .72); --ok: #3ddc84; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d10; color: var(--ink);
     font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
   body { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: none; }
-  .hud { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; align-items: flex-start; pointer-events: none; }
-  .card { background: var(--panel); border-radius: 12px; padding: 6px 10px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  .speed { min-width: 92px; text-align: center; }
-  .speed b { display: block; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
-  .speed small, .stat small { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-  .gear { font-weight: 700; margin-left: 4px; }
-  .gear.r { color: var(--red); }
-  .objective { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .objective span { overflow: hidden; text-overflow: ellipsis; }
-  #arrow { flex: none; width: 26px; height: 26px; transition: transform .1s linear; }
-  .stats { display: grid; grid-template-columns: repeat(2, auto); gap: 2px 12px; font-variant-numeric: tabular-nums; }
-  .stat b { font-size: 15px; }
   .battery { display: inline-block; width: 34px; height: 12px; border: 1.5px solid var(--ink); border-radius: 3px; position: relative; vertical-align: -1px; }
   .battery i { position: absolute; inset: 1px; right: auto; background: var(--ok); border-radius: 1px; }
-  .tools { display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
-  .tools button { background: var(--panel); width: 44px; height: 44px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-  .tools #snd[aria-pressed="false"] { text-decoration: line-through; }
 
   .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
     padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); pointer-events: none; }
-  .steer { pointer-events: auto; width: min(44vw, 300px); height: 96px; border-radius: 48px; background: var(--panel); position: relative; touch-action: none; }
-  .steer::before { content: "STEER"; position: absolute; top: 6px; left: 0; right: 0; text-align: center; color: var(--dim); font-size: 10px; letter-spacing: .1em; }
-  .steer .track { position: absolute; left: 48px; right: 48px; top: 50%; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
-  .knob { position: absolute; top: 14px; left: 50%; width: 68px; height: 68px; margin-left: -34px; border-radius: 50%;
+  /* Cab view: idle controls dim so the dash screens read; a touch wakes them in the same frame. */
+  body[data-view="cab"] .controls:not(.awake) > * { opacity: .6; transition: opacity .4s; }
+  @media (prefers-reduced-motion: reduce) { body[data-view="cab"] .controls > * { transition: none; } }
+  .steer { pointer-events: auto; width: min(32vw, 300px); height: 88px; border-radius: 44px; background: var(--panel); position: relative; touch-action: none; }
+  .steer-label { position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; color: var(--ui-ink2); font-size: 11px; line-height: 14px; pointer-events: none; }
+  .steer .track { position: absolute; left: 44px; right: 44px; top: 36px; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
+  .knob { position: absolute; top: 6px; left: 50%; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%;
     background: radial-gradient(circle at 35% 30%, #4a5260, #20252d); border: 2px solid rgba(255,255,255,.25); will-change: transform; }
-  .knob::after { content: ""; position: absolute; left: 50%; top: 6px; width: 4px; height: 16px; margin-left: -2px; background: var(--red); border-radius: 2px; }
+  .knob::after { content: ""; position: absolute; left: 50%; top: 5px; width: 4px; height: 16px; margin-left: -2px; background: var(--red); border-radius: 2px; }
   .right { pointer-events: auto; display: flex; gap: 10px; align-items: flex-end; }
-  .pedal { width: 76px; height: 132px; border-radius: 18px; background: var(--panel); position: relative; overflow: hidden; touch-action: none;
-    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; font-weight: 700; font-size: 12px; letter-spacing: .06em; }
+  .pedal { width: 60px; height: clamp(84px, 12vh, 120px); border-radius: 18px; background: var(--panel); position: relative; overflow: hidden; touch-action: none;
+    display: flex; align-items: flex-end; justify-content: center; padding-bottom: 10px; font-weight: 600; font-size: 14px; }
   .pedal i { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .45; }
   .pedal span { position: relative; }
   #brake i { background: var(--red); }
-  #accel { height: 160px; }
   #accel i { background: var(--ok); }
-  #gear { width: 60px; height: 60px; border-radius: 50%; background: var(--panel); font-size: 18px; font-weight: 800; align-self: center; }
+  #gear { width: 52px; height: 52px; border-radius: 50%; background: var(--panel); font-size: 16px; font-weight: 700; align-self: center; }
   #gear.r { background: var(--red); }
+  body[data-pedals="right"] #brake { order: 1; }   /* settings: Go left of Brake */
 
-  .toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); background: var(--panel); padding: 10px 16px; border-radius: 12px;
+  .toast { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); background: rgba(13, 15, 19, .9); padding: 10px 16px; border-radius: 12px;
     font-weight: 600; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 80vw; }
   .toast.show { opacity: 1; }
-  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,6,8,.45); padding: 16px; touch-action: auto; }
-  .overlay[hidden] { display: none; }
-  .sheet { background: #151920; border-radius: 18px; padding: 16px 20px; width: min(560px, 100%); max-height: 100%; overflow: auto; }
-  .sheet h1 { margin: 0 0 4px; font-size: 22px; } .sheet h1 em { color: var(--red); font-style: normal; }
-  .sheet p { color: var(--dim); margin: 0 0 14px; }
-  .loads { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
-  .loads button { background: #232a33; border-radius: 12px; padding: 10px 6px; min-height: 56px; }
-  .loads button[aria-pressed="true"] { outline: 2px solid var(--red); background: #2c2226; }
-  .loads small { display: block; color: var(--dim); font-size: 11px; }
-  .primary { width: 100%; background: var(--red); border-radius: 12px; padding: 14px; font-weight: 700; font-size: 16px; }
-  .help { margin-top: 12px; color: var(--dim); font-size: 12px; }
-  .results { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 6px 16px; margin: 12px 0 16px; font-variant-numeric: tabular-nums; }
-  .results b { text-align: right; }
-  .score { font-size: 36px; line-height: 1.1; font-weight: 800; text-align: center; }
-
-  .stars { text-align: center; color: #f2c94c; font-size: 26px; letter-spacing: 4px; }
   body:not(.playing) :is(.hud, .controls, .toast) { visibility: hidden; }
-  #rotate { display: none; background: #0b0d10; text-align: center; }
-  @media (orientation: portrait) { #rotate { display: flex; } }
-  @media (display-mode: standalone), (display-mode: fullscreen) { .tip { display: none; } }
+  #rotate { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: #0b0d10; text-align: center; }
+  @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }   /* a tall desktop window is not a phone */
+  body[data-input="keys"] .controls { display: none; }   /* no touch screen: nothing to press */
 
-  #cockpit { position: absolute; inset: 0; display: none; pointer-events: none;
-    --gut: calc(max(12px, env(safe-area-inset-bottom)) + clamp(92px, 18vh, 168px));
-    --wheelS: clamp(170px, 44vh, 340px); }
-  body[data-view="cab"] #cockpit { display: block; }
-  #cockpit .roof { position: absolute; inset-inline: 0; inset-block-start: 0; block-size: clamp(26px, 7.5vh, 72px);
-    border-radius: 0 0 38% 38% / 0 0 34% 34%; background: linear-gradient(174deg, oklch(0.58 0.018 84), oklch(0.72 0.014 84) 60%, oklch(0.49 0.016 248));
-    box-shadow: 0 2px 0 oklch(0.28 0.018 247); }
-  #cockpit .roof::after { content: ''; position: absolute; inset-block-start: 94%; inset-inline: 0; margin-inline: auto;
-    inline-size: clamp(38px, 6vw, 80px); block-size: 76%; border-radius: 2px 2px 8px 8px;
-    background: linear-gradient(oklch(0.35 0.016 248), oklch(0.22 0.014 248)); }
-  #cockpit .pillar { position: absolute; inset-block: 0 17%; inline-size: clamp(34px, 7.5vw, 104px);
-    clip-path: polygon(58% 0, 100% 0, 35% 100%, 0 100%, 0 87%);
-    background: linear-gradient(105deg, oklch(0.40 0.017 248) 28%, oklch(0.63 0.015 84) 61%, oklch(0.28 0.015 248) 68%); }
-  #cockpit .pillar.left { left: 0; }
-  #cockpit .pillar.right { right: 0; transform: scaleX(-1); }
-  #cockpit .dash { position: absolute; inset-inline: -8%; inset-block-end: -6%; block-size: 35%;
-    border-radius: 38% 38% 0 0 / 16% 16% 0 0;
-    background: linear-gradient(oklch(0.31 0.018 251), oklch(0.19 0.015 252) 32%, oklch(0.15 0.01 252));
-    box-shadow: inset 0 2px 0 oklch(0.51 0.018 250), 0 -6px 24px oklch(0.13 0.011 250 / .32); }
-  #cockpit .dash::before { content: ''; position: absolute; inset-inline: 0; inset-block-start: 12%; block-size: 13%;
-    background: repeating-linear-gradient(90deg, oklch(0.20 0.015 248) 0 2px, oklch(0.28 0.018 248) 2px 4px); }
-  #cockpit .column { position: absolute; left: 50%; bottom: 0; width: calc(var(--wheelS) * .42); height: calc(var(--wheelS) * .2);
-    margin-left: calc(var(--wheelS) * -.21); border-radius: 24px 24px 0 0; background: linear-gradient(oklch(0.22 0.015 260), oklch(0.14 0.01 260)); }
-  #cabWheel { position: absolute; left: 50%; bottom: calc(var(--wheelS) * -.26); width: var(--wheelS); aspect-ratio: 1;
-    margin-left: calc(var(--wheelS) / -2); filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .45)); will-change: transform; }
-  #cabWheel svg { display: block; width: 100%; height: 100%; }
-  .screens { position: absolute; inset-inline: 0; bottom: var(--gut); display: flex; justify-content: center; gap: calc(var(--wheelS) + 24px); }
-  .cab-screen { width: clamp(176px, 26vw, 360px); height: clamp(92px, 22vh, 210px); padding: 10px 12px; border-radius: 12px; position: relative;
-    background: linear-gradient(180deg, oklch(0.20 0.015 260), oklch(0.14 0.01 260)); border: 1px solid rgba(255, 255, 255, .09);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .05); }
-  .cab-screen::after { content: ""; position: absolute; left: 30%; right: 30%; top: 100%; height: clamp(8px, 2vh, 16px);
-    background: oklch(0.13 0.01 260); border-radius: 0 0 6px 6px; }
-  #cluster { transform: perspective(900px) rotateY(7deg); transform-origin: right center; }
-  #navScreen { transform: perspective(900px) rotateY(-7deg); transform-origin: left center; display: flex; flex-direction: column; }
-  .cs-speed { display: flex; align-items: baseline; gap: 8px; }
-  .cs-speed b { font-size: clamp(26px, 7.5vh, 46px); line-height: 1; font-variant-numeric: tabular-nums; }
-  .cs-speed span { color: var(--dim); font-size: clamp(10px, 1.8vh, 13px); text-transform: uppercase; letter-spacing: .05em; }
-  .cs-speed em { margin-inline-start: auto; font-style: normal; font-weight: 800; font-size: clamp(15px, 3.2vh, 24px); }
-  .cs-speed em.r { color: var(--red); }
-  #regen { color: var(--ok); font-weight: 700; }
-  .cs-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: clamp(11px, 2.4vh, 16px); font-variant-numeric: tabular-nums; }
-  .cs-row small { color: var(--dim); font-size: .8em; text-transform: uppercase; letter-spacing: .04em; }
-  .cs-row .battery { width: 32px; height: 12px; }
-  .cs-row .push { margin-inline-start: auto; }
-  #map { flex: 1; min-height: 0; width: 100%; }
-  #mapRoad { stroke: oklch(0.62 0.03 250); }
-  #mapGate { fill: oklch(0.72 0.12 200); }
-  #mapDock { fill: var(--ok); }
-  #mapGoal { fill: none; stroke: var(--ok); stroke-width: 2; }
-  #mapTruck { fill: var(--ink); stroke: #0b0d10; stroke-width: .8; }
-  #mapInfo { color: var(--dim); font-size: clamp(10px, 2vh, 13px); text-align: center; white-space: nowrap; overflow: hidden; }
+  /* ===== Career UI (ui.js): HUD, board and brief, pause, results. Stageshow rules: one focal object per screen,
+     solid surfaces that read over desert glare, one neutral family plus Tesla red for the primary action. ===== */
+  :root { --ui-s1: #111418; --ui-s2: #1b1f25; --ui-s3: #262b33; --ui-s4: #353b44; --ui-hud: rgba(13, 15, 19, .9);
+    --ui-ink: #f2f4f7; --ui-ink2: #b6bec8; --ui-ink3: #8b949f; --ui-ink4: #848c97;
+    --ui-red: #e31b22; --ui-red2: #c81b20; --ui-red-text: #ff6b6b; --ui-green: #3ddc84; --ui-amber: #f5a524; --ui-gold: #f2c94c;
+    --arrive: cubic-bezier(0.25, 0.8, 0.25, 1); --travel: cubic-bezier(0.45, 0, 0.1, 1);
+    --st: max(12px, env(safe-area-inset-top)); --sr: max(12px, env(safe-area-inset-right));
+    --sb: max(12px, env(safe-area-inset-bottom)); --sl: max(12px, env(safe-area-inset-left)); }
+  :where(.ui-screen, #rotate) :where(h1, h2, p, dl, dd) { margin: 0; }
+  :is(.hud, .ui-screen) [hidden] { display: none !important; }
+  .ui-icon { display: block; width: 100%; height: 100%; fill: currentColor; }
+  .ui-count { display: inline-flex; align-items: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ui-count-char { display: inline-block; }
+  .ui-count-unit { display: inline-block; margin-left: .08em; } .ui-count-unit.spaced { margin-left: .28em; }
+  .ui-count-digit { display: inline-block; height: 1em; overflow: hidden; line-height: 1;
+    -webkit-mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(transparent, #000 8%, #000 92%, transparent); }
+  .ui-count-strip { display: block; width: 1ch; line-height: 1; white-space: normal; word-break: break-all; will-change: transform; }
+  .ui-roll { display: inline-grid; grid-template-columns: minmax(0, max-content); max-width: 100%; vertical-align: bottom; overflow: hidden;
+    padding-block: .45em; margin-block: -.45em; transition: width .5s cubic-bezier(0.22, 1, 0.36, 1);
+    -webkit-mask-image: linear-gradient(transparent, #000 .5em, #000 calc(100% - .5em), transparent); mask-image: linear-gradient(transparent, #000 .5em, #000 calc(100% - .5em), transparent); }
+  .ui-roll.wrap { display: grid; grid-template-columns: minmax(0, 1fr); transition: none; }
+  .ui-roll-item { grid-area: 1 / 1; justify-self: start; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    animation: ui-roll-in .42s cubic-bezier(0.32, 0.72, 0, 1) both; }
+  .ui-roll.wrap .ui-roll-item { white-space: normal; }
+  .ui-roll-item.still { animation: none; }
+  .ui-roll-item[data-out] { animation: ui-roll-out .42s cubic-bezier(0.32, 0.72, 0, 1) both; }
+  @keyframes ui-roll-in { from { opacity: 0; transform: translateY(100%); } }
+  @keyframes ui-roll-out { to { opacity: 0; transform: translateY(-100%); } }
+  @keyframes ui-drop { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes ui-leave { to { opacity: 0; transform: translateY(-4px); } }
+  @keyframes ui-rise { from { opacity: 0; transform: translateY(16px); } 30% { opacity: 1; } }
+  @keyframes ui-slide { from { opacity: 0; transform: translateX(-16px); } 30% { opacity: 1; } }
+  @keyframes ui-land { from { opacity: 0; transform: scale(1.7); } 40% { opacity: 1; } }
 
-  body[data-view="cab"] :is(.speed, .stats) { display: none; }
-  body[data-view="cab"] .steer { height: 72px; width: min(32vw, 300px); }
-  body[data-view="cab"] .knob { top: 2px; }
-  body[data-view="cab"] :is(.pedal, #accel) { width: 60px; height: clamp(84px, 12vh, 120px); }
-  body[data-view="cab"] #gear { width: 52px; height: 52px; font-size: 16px; }
+  /* In-drive HUD: speed on the left, the one objective in the centre, tools on the right. */
+  .hud { position: absolute; top: var(--st); left: var(--sl); right: var(--sr); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 8px; align-items: start; pointer-events: none; font-variant-numeric: tabular-nums; }
+  .ui-pill { background: var(--ui-hud); border-radius: 12px; }
+  /* Stage style: few elements, frosted glass over the scene, one big number. The keyboard layout has five things on
+     screen in chase view (objective, pause, speed, limit, battery) and two in the cab, where the dash screens hold the rest. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root { --ui-hud: rgba(14, 16, 20, .52); }
+    :is(.ui-pill, .tools button) { -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+  }
+  body[data-input="keys"] { --st: max(20px, env(safe-area-inset-top)); --sr: max(24px, env(safe-area-inset-right)); --sb: max(24px, env(safe-area-inset-bottom)); --sl: max(24px, env(safe-area-inset-left)); }
+  body[data-input="keys"] .ui-speed { position: fixed; left: var(--sl); bottom: var(--sb); }
+  body[data-input="keys"] .ui-gauge { min-width: 0; padding: 12px 16px 13px; border-radius: 16px; }
+  body[data-input="keys"] #spd { font-size: 48px; letter-spacing: -0.02em; }
+  body[data-input="keys"] .ui-unit { font-size: 15px; }
+  body[data-input="keys"] :is(#cam, #snd) { display: none; }
+  .tools #pause { border-radius: 50%; }
+  .ui-limit { flex: none; align-self: center; margin-left: 12px; width: 38px; padding: 3px 2px 3px; border: 2px solid #111; border-radius: 4px;
+    background: #f4f4f1; box-shadow: 0 0 0 1.5px #f4f4f1; color: #111; text-align: center; font-family: "Arial Narrow", "Roboto Condensed", sans-serif; }
+  .ui-limit small { display: block; font-size: 7.5px; font-weight: 700; line-height: 1.1; text-transform: uppercase; letter-spacing: .02em; }
+  .ui-limit b { display: block; margin-top: 1px; font-size: 20px; font-weight: 700; line-height: 1; }
+  body[data-input="keys"] .ui-limit { width: 44px; } body[data-input="keys"] .ui-limit b { font-size: 24px; }
+  .ui-speed { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ui-gauge { min-width: 112px; padding: 8px 12px 9px; }
+  .ui-gauge-top { display: flex; align-items: baseline; }
+  #spd { font-size: 28px; font-weight: 600; line-height: 1; }
+  .ui-unit { margin-left: 4px; font-size: 12px; color: var(--ui-ink3); }
+  .gear { margin-left: auto; padding-left: 12px; font-size: 15px; font-weight: 700; }
+  .gear.r { color: var(--ui-red-text); }
+  .ui-gauge-batt { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ui-ink2); }
+  .ui-batt-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+  #batt { position: absolute; inset: 0; background: var(--ui-ink2); transform-origin: left; }
+  .ui-speed[data-battery="warn"] :is(#battPct, .ui-batt-low) { color: var(--ui-amber); }
+  .ui-speed[data-battery="warn"] #batt { background: var(--ui-amber); }
+  .ui-speed[data-battery="danger"] :is(#battPct, .ui-batt-low) { color: var(--ui-red-text); }
+  .ui-speed[data-battery="danger"] #batt { background: var(--red); }
+  .ui-center { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
+    max-width: calc(100vw - var(--sl) - var(--sr) - 2 * 160px); }
+  .ui-obj { position: relative; max-width: 100%; overflow: hidden; }
+  .ui-obj-main { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 10px; }
+  .ui-arrow { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
+  .ui-arrow svg { width: 18px; height: 18px; transform: rotate(45deg); }
+  #obj { min-width: 0; font-size: 15px; font-weight: 600; }
+  #ui-dist { flex: none; font-size: 15px; color: var(--ui-ink2); }
+  .ui-act { position: relative; flex: none; min-height: 34px; margin-right: -8px; padding: 0 12px; border-radius: 8px; background: var(--ui-red);
+    color: #fff; font-size: 14px; font-weight: 600; animation: ui-drop .3s var(--arrive) both; }
+  .ui-act::after { content: ""; position: absolute; inset: -5px -4px; }
+  .ui-obj-detail { display: grid; grid-template-rows: 0fr; contain: inline-size; transition: grid-template-rows .35s var(--arrive); }
+  .ui-obj[data-detail="true"] { min-width: min(420px, 100vw - var(--sl) - var(--sr) - 320px); }
+  .ui-obj-detail > span { overflow: hidden; padding: 0 14px 0 42px; font-size: 13px; color: var(--ui-ink2); opacity: 0; transition: opacity .2s; }
+  .ui-obj[data-detail="true"] .ui-obj-detail { grid-template-rows: 1fr; }
+  .ui-obj[data-detail="true"] .ui-obj-detail > span { padding-bottom: 10px; opacity: 1; transition-delay: .15s; }
+  .ui-obj-progress { position: absolute; inset: auto 0 0; height: 3px; background: rgba(255, 255, 255, .12); display: none; }
+  .hud[data-progress="true"] .ui-obj-progress { display: block; }
+  #ui-progress { position: absolute; inset: 0; background: var(--ui-ink); transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
+  .ui-section { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 20px;
+    padding: 0 14px 9px 42px; animation: ui-drop .35s var(--arrive) both; }
+  #ui-section-label { font-size: 13px; color: var(--ui-ink2); }
+  #ui-section-value { font-size: 20px; font-weight: 600; line-height: 1.1; transition: color .2s; }
+  .ui-section[data-tone="reward"] #ui-section-value, .ui-section[data-tone="reward"] #ui-section-label { color: var(--ui-green); }
+  .ui-section[data-tone="near"] #ui-section-value { color: var(--ui-amber); }
+  .ui-section[data-tone="over"] #ui-section-value { color: var(--ui-red-text); }
+  .ui-section-track { grid-column: 1 / -1; position: relative; height: 3px; margin-top: 7px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; display: none; }
+  .ui-section[data-bar="true"] .ui-section-track { display: block; }
+  #ui-section-bar { position: absolute; inset: 0; background: var(--ui-ink); transform-origin: left; }
+  .ui-section[data-tone="near"] #ui-section-bar { background: var(--ui-amber); } .ui-section[data-tone="over"] #ui-section-bar { background: var(--red); }
+  .ui-warn { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px 0 12px; border-radius: 12px; background: var(--ui-amber);
+    color: #1d1405; font-size: 14px; font-weight: 600; transition: background-color .2s, color .2s; animation: ui-drop .3s var(--arrive) both; }
+  .ui-warn[data-tone="danger"] { background: var(--ui-red); color: #fff; }
+  #ui-warn-icon { flex: none; width: 16px; height: 16px; }
+  .ui-hint { display: flex; align-items: baseline; gap: 8px; max-width: 100%; min-height: 36px; padding: 9px 14px; background: var(--ui-s2);
+    font-size: 14px; animation: ui-drop .3s var(--arrive) both; }
+  .ui-hint-tag { flex: none; font-size: 12px; font-weight: 600; color: var(--ui-gold); }
+  #ui-hint-text { min-width: 0; }
+  .ui-batt-low { font-weight: 600; }
+  .hud [data-leaving] { animation: ui-leave .18s ease-in both; }
+  .tools { grid-column: 3; justify-self: end; display: flex; gap: 6px; pointer-events: auto; }
+  .tools button { display: grid; place-items: center; background: var(--ui-hud); min-width: 44px; height: 44px; padding: 0; border-radius: 12px; }
+  .tools svg { width: 22px; height: 22px; }
+  #snd .off, #snd[aria-pressed="false"] .on { display: none; } #snd[aria-pressed="false"] .off { display: block; }
+
+  /* Screens over the scene. Only the current one is visible; each keeps its layout so rows can be measured. */
+  .ui-screen { position: absolute; inset: 0; padding: var(--st) var(--sr) var(--sb) var(--sl); visibility: hidden; opacity: 0;
+    transition: opacity .2s, visibility 0s .2s; }
+  body[data-ui="board"] #board, body[data-ui="pause"] #pauseSheet, body[data-ui="results"] #results { visibility: visible; opacity: 1; transition: opacity .2s; }
+  .ui-screen button { touch-action: manipulation; }
+  .ui-screen button:active { transform: none; }
+  .ui-primary { min-height: 52px; padding: 0 20px; border-radius: 12px; background: var(--ui-red); color: #fff; font-size: 17px; font-weight: 600; transition: background-color .1s; }
+  .ui-primary:active { background: var(--ui-red2); }
+  .ui-secondary { min-height: 52px; padding: 0 20px; border-radius: 12px; background: var(--ui-s3); font-size: 16px; font-weight: 600; transition: background-color .1s; }
+  .ui-secondary:active { background: var(--ui-s4); }
+  .ui-eyebrow { font-size: 13px; color: var(--ui-ink3); }
+  .ui-sheet { width: min(360px, 100%); padding: 20px; border-radius: 16px; background: var(--ui-s1); }
+  .ui-sheet-title { margin-top: 4px; font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .ui-sheet-text { margin: 6px 0 0; font-size: 15px; color: var(--ui-ink2); }
+
+  /* Board: the career list recedes on the left; the brief of the selected mission is the focal card. */
+  .ui-board { display: flex; justify-content: center; align-items: flex-end; gap: 12px;
+    background: linear-gradient(rgba(8, 10, 13, .15), rgba(8, 10, 13, .72)); }
+  .ui-career { flex: 0 1 400px; min-width: 0; max-height: 100%; display: flex; flex-direction: column; border-radius: 16px; background: var(--ui-s1); overflow: hidden; }
+  .ui-career-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 20px 10px; }
+  .ui-career-title { font-size: 17px; font-weight: 600; line-height: 1.3; }
+  #careerSub { margin-top: 2px; font-size: 13px; color: var(--ui-ink3); }
+  #careerPay { font-size: 17px; font-weight: 600; line-height: 1.3; }
+  .ui-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 0 8px 8px; scrollbar-width: none; }
+  .ui-list::-webkit-scrollbar { display: none; }
+  .ui-list button, .ui-list button * { touch-action: pan-y; }
+  .ui-list-sel { position: absolute; top: 0; left: 8px; right: 8px; border-radius: 10px; background: var(--ui-s2); pointer-events: none;
+    transition: transform .32s var(--travel), height .32s var(--travel); }
+  .ui-mission { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 44px; align-items: center; gap: 10px;
+    width: 100%; min-height: 48px; padding: 0 12px; border-radius: 10px; background: none; text-align: left; }
+  .ui-n { font-size: 13px; color: var(--ui-ink3); font-variant-numeric: tabular-nums; }
+  .ui-t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 500; }
+  .ui-mission[aria-selected="true"] .ui-t { font-weight: 600; }
+  .ui-mark { display: flex; justify-content: flex-end; gap: 2px; color: var(--ui-ink4); }
+  .ui-mark > svg { width: 13px; height: 13px; }
+  .ui-mark .ui-star { width: 12px; height: 12px; color: var(--ui-s4); }
+  .ui-star.on { color: var(--ui-gold); }
+  .ui-tag { font-size: 12px; font-weight: 600; color: var(--ui-red-text); white-space: nowrap; }
+  .ui-best { font-size: 13px; color: var(--ui-ink3); text-align: right; font-variant-numeric: tabular-nums; }
+  .ui-mission[data-state="locked"] :is(.ui-n, .ui-t) { color: var(--ui-ink4); }
+  @media (hover: hover) and (pointer: fine) { .ui-mission:hover { background: rgba(255, 255, 255, .035); } }
+  .ui-tip { margin: 0; padding: 8px 12px 4px; font-size: 12px; color: var(--ui-ink3); }
+  @media (pointer: coarse) { .ui-tip.keys { display: none; } }
+  @media (pointer: fine), (display-mode: standalone), (display-mode: fullscreen) { .ui-tip.home { display: none; } }
+  .ui-brief { flex: 0 1 520px; min-width: 0; max-height: 100%; display: flex; flex-direction: column; padding: 20px; border-radius: 16px; background: var(--ui-s2); }
+  .ui-b-title { margin-top: 4px; font-size: 24px; font-weight: 600; line-height: 1.2; }
+  .ui-b-text { margin-top: 8px; min-height: calc(2 * 1.35em); font-size: 15px; line-height: 1.35; color: var(--ui-ink2); }
+  .ui-facts { display: flex; gap: 24px; margin: 14px 0 0; }
+  .ui-facts > div { min-width: 0; }
+  .ui-facts > div[hidden] { display: none; }
+  .ui-facts dt { font-size: 12px; color: var(--ui-ink3); }
+  .ui-facts dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #factPay { font-size: 22px; font-weight: 700; }
+  .ui-facts .ui-fact-cargo { flex: 0 1 auto; }
+  .ui-facts .ui-weight { margin-top: 0; font-size: 13px; font-weight: 400; color: var(--ui-ink3); }
+  #briefNote { margin: 12px 0 0; font-size: 13px; color: var(--ui-ink3); }
+  .ui-brief[data-locked="true"] #briefNote { color: var(--ui-ink2); }
+  .ui-brief-actions { display: flex; gap: 8px; margin-top: 20px; }
+  .ui-brief-actions .ui-primary { flex: 1; }
+  .ui-brief-actions [hidden] { display: none; }
+  .ui-enter .ui-career { animation: ui-slide .6s var(--arrive) both; }
+  .ui-enter .ui-brief { animation: ui-rise .7s var(--arrive) .06s both; }
+  .ui-enter .ui-mission { animation: ui-rise .45s var(--arrive) both; animation-delay: calc(.12s + var(--i) * 40ms); }
+
+  /* Board on a big screen: the list and the brief grow to fill it, and the brief keeps its facts and Drive at the foot. */
+  @media (min-width: 1100px) and (min-height: 700px) {
+    .ui-board { align-items: stretch; gap: 20px; padding: max(var(--st), 32px) max(var(--sr), 40px) max(var(--sb), 32px) max(var(--sl), 40px); }
+    .ui-career { flex-basis: 520px; } .ui-brief { flex-basis: 720px; padding: 36px; align-self: flex-end; }
+    .ui-career-head { padding: 24px 28px 14px; } .ui-career-title { font-size: 24px; } #careerPay { font-size: 24px; } #careerSub { font-size: 15px; }
+    .ui-list { padding: 0 12px 12px; } .ui-list-sel { left: 12px; right: 12px; border-radius: 12px; }
+    .ui-mission { min-height: 64px; padding: 0 16px; grid-template-columns: 24px minmax(0, 1fr) auto 56px; gap: 12px; }
+    .ui-n { font-size: 15px; } .ui-t { font-size: 18px; } .ui-best { font-size: 15px; } .ui-tag { font-size: 14px; }
+    .ui-mark > svg { width: 17px; height: 17px; } .ui-mark .ui-star { width: 16px; height: 16px; }
+    .ui-tip, .ui-foot { font-size: 13px; padding-left: 28px; padding-right: 28px; }
+    .ui-eyebrow { font-size: 15px; } .ui-b-title { font-size: 44px; margin-top: 8px; } .ui-b-text { margin-top: 12px; font-size: 19px; }
+    .ui-facts { gap: 40px; margin-top: auto; padding-top: 24px; } .ui-facts dt { font-size: 14px; } .ui-facts dd { font-size: 24px; } .ui-facts .ui-weight { font-size: 15px; }
+    #factPay { font-size: 40px; line-height: 1; } .ui-facts > div:last-child { margin-left: auto; text-align: right; }
+    .ui-brief-actions { margin-top: 28px; } .ui-primary { min-height: 64px; font-size: 20px; } .ui-secondary { min-height: 64px; font-size: 18px; }
+  }
+  /* Board on a phone in landscape: the list gets the height, so the tips go and the footer shrinks to the Credits link. */
+  @media (max-height: 420px) {
+    .ui-career-head { padding: 10px 16px 6px; } .ui-tip, .ui-foot > span { display: none; }
+    .ui-foot { padding: 0 8px 2px; } .ui-mission { min-height: 44px; }
+    .ui-brief { padding: 16px 20px; } .ui-b-title { font-size: 22px; } .ui-facts { margin-top: 10px; } .ui-brief-actions { margin-top: 14px; }
+  }
+
+  /* Pause and results: one card over the orbiting rig. */
+  .ui-center-screen { display: grid; place-items: center; background: rgba(8, 10, 13, .55); }
+  .ui-pause-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .ui-sheet > .ui-primary { width: 100%; margin-top: 20px; }
+  .ui-results-card { width: min(680px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px; border-radius: 16px; background: var(--ui-s1); }
+  #resStatus { font-size: 13px; font-weight: 600; color: var(--ui-green); }
+  #results[data-done="false"] #resStatus { color: var(--ui-red-text); }
+  #resTitle { margin-top: 2px; font-size: 22px; font-weight: 600; line-height: 1.25; }
+  .ui-res-stars { display: flex; gap: 8px; margin-top: 12px; }
+  .ui-res-stars .ui-star { position: relative; width: 36px; height: 36px; }
+  .ui-res-stars .ui-star svg { position: absolute; inset: 0; color: var(--ui-s4); }
+  .ui-res-stars .ui-star svg + svg { color: var(--ui-gold); opacity: 0; }
+  .ui-res-stars .ui-star.on svg + svg { opacity: 1; }
+  .ui-play .ui-res-stars .ui-star.on:not([data-land]) svg + svg { opacity: 0; }
+  .ui-res-stars .ui-star[data-land] svg + svg { animation: ui-land .5s var(--arrive) both; }
+  .ui-res-score { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; font-size: 15px; color: var(--ui-ink3); }
+  #resScore { font-size: 17px; font-weight: 600; color: var(--ui-ink2); }
+  #resBest { margin-left: 4px; font-size: 13px; font-weight: 600; color: var(--ui-gold); }
+  #resPay { margin-top: 12px; font-size: 56px; font-weight: 700; line-height: 1; color: var(--ui-ink); }
+  #resReason { margin: 12px 0 0; font-size: 15px; color: var(--ui-ink2); }
+  #results[data-done="true"] #resReason, #results[data-done="false"] :is(.ui-res-score, #resPay) { display: none; }
+  .ui-res-side { min-width: 0; align-self: center; }
+  .ui-highlights { margin: 0; padding: 0; list-style: none; }
+  .ui-highlights li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 15px; }
+  .ui-highlights li + li { border-top: 1px solid rgba(255, 255, 255, .07); }
+  .ui-hl-label { color: var(--ui-ink2); }
+  .ui-hl-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ui-highlights li[data-good] .ui-hl-value { color: var(--ui-green); }
+  .ui-res-actions { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1.5fr; gap: 8px; }
+  .ui-play .ui-results-card { animation: ui-rise .8s var(--arrive) both; }
+  .ui-play .ui-highlights li { animation: ui-rise .6s var(--arrive) both; animation-delay: calc(1.5s + var(--i) * 60ms); }
+  .ui-play #resBest { animation: ui-drop .4s var(--arrive) 2.4s both; }
+  @media (max-width: 600px) { .ui-results-card { grid-template-columns: 1fr; gap: 16px; } }
+  @media (max-height: 420px) { .ui-results-card { gap: 12px 24px; padding: 16px 20px; } .ui-highlights li { padding: 7px 0; } #resPay { font-size: 48px; } .ui-primary, .ui-secondary { min-height: 48px; } }
+  /* Reduced motion: nothing on the page animates; ui.js lands rolling values at once and index.html calms the cameras. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+  .ui-foot { margin: 0; padding: 4px 12px 10px; font-size: 12px; color: var(--ui-ink3); }
+  .ui-sheet .ui-link { display: block; margin: 4px auto -12px; }
+  .ui-link { min-height: 44px; padding: 0 6px; background: none; color: var(--ui-ink2); font-size: 12px; text-decoration: underline; touch-action: manipulation; }
+  .ui-credits { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 16px;
+    background: var(--ui-s1); color: inherit; display: none; flex-direction: column; overflow: hidden; }
+  .ui-credits[open] { display: flex; }
+  .ui-credits::backdrop { background: rgba(8, 10, 13, .6); }
+  .ui-credits-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px 8px; }
+  .ui-credits-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 20px; font-size: 14px; line-height: 1.4; color: var(--ui-ink2); }
+  .ui-credits-body h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; color: inherit; }
+  .ui-credits-body p { margin: 4px 0; }
+  .ui-credits-body table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .ui-credits-body :is(td, th) { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; }
+  .ui-credits-body th { font-weight: 600; color: var(--ui-ink3); }
+  /* Settings: one segmented row of radio choices per setting. */
+  .ui-settings { width: min(420px, calc(100vw - 32px)); }
+  .ui-settings .ui-credits-body { padding-top: 4px; }
+  /* A phone in landscape: two columns of settings, so every row fits without scrolling. */
+  @media (max-height: 500px) and (min-width: 640px) {
+    .ui-settings { width: min(640px, calc(100vw - 32px)); }
+    .ui-settings .ui-credits-body { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  }
+  .ui-set { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+  .ui-set legend { padding: 0 0 6px; font-size: 13px; color: var(--ui-ink3); }
+  .ui-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--ui-s2); }
+  .ui-seg label { position: relative; flex: 1; display: grid; place-items: center; min-height: 44px; padding: 0 8px; border-radius: 9px;
+    color: var(--ui-ink2); font-size: 14px; text-align: center; cursor: pointer; touch-action: manipulation; }
+  .ui-seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+  .ui-seg label:has(input:checked) { background: var(--ui-s4); color: var(--ui-ink); font-weight: 600; }
+  .ui-seg label:has(input:focus-visible) { outline: 2px solid var(--ui-ink); outline-offset: 1px; }
+  /* ===== end career UI ===== */
+
+  body[data-view="cab"] .ui-speed { display: none; }
   body[data-view="cab"] .controls :where(.steer, .pedal, #gear) { box-shadow: inset 0 0 0 1px oklch(0.55 0.02 250); }
 
-  button:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+  button:focus-visible { outline: 2px solid var(--ui-ink); outline-offset: 2px; }
   button:active { transform: scale(.94); }
   @media (hover: hover) and (pointer: fine) { .tools button:hover, #gear:hover { background: #2a3038; } }
-  @media (prefers-reduced-motion: reduce) { .toast, #arrow { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 
-  @media (max-height: 420px) and (orientation: landscape) {
-    .pedal { height: 104px; } #accel { height: 124px; } .steer { height: 84px; } .knob { top: 10px; }
-    .speed b { font-size: 24px; }
-  }
+  #stats { position: absolute; top: env(safe-area-inset-top); left: env(safe-area-inset-left); margin: 0; padding: 2px 6px;
+    background: rgba(0, 0, 0, .6); color: var(--ok); font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; pointer-events: none; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
-<div id="cockpit">
-  <div class="roof" aria-hidden="true"></div>
-  <div class="pillar left" aria-hidden="true"></div>
-  <div class="pillar right" aria-hidden="true"></div>
-  <div class="dash" aria-hidden="true"></div>
-  <div class="column" aria-hidden="true"></div>
-  <div id="cabWheel" aria-hidden="true"><svg viewBox="0 0 100 100">
-    <defs><linearGradient id="wheel-rim" x2=".7" y2="1"><stop stop-color="oklch(0.33 0.015 248)"/><stop offset="1" stop-color="oklch(0.17 0.012 248)"/></linearGradient></defs>
-    <path d="M11 42 39 45 61 45 89 42 89 54 65 58 58 64 56 89 44 89 42 64 35 58 11 54Z" fill="oklch(0.32 0.014 248)"/>
-    <path d="M44 64 56 64 53 87 47 87Z" fill="oklch(0.22 0.012 248)"/>
-    <circle cx="50" cy="50" r="43" fill="none" stroke="url(#wheel-rim)" stroke-width="9"/>
-    <path d="M37 40 Q50 37 63 40 Q67 41 66 47 L63 57 Q62 62 55 63 H45 Q38 62 37 57 L34 47 Q33 41 37 40Z" fill="oklch(0.25 0.012 248)" stroke="oklch(0.36 0.014 248)" stroke-width=".7"/>
-    <path d="M24 47h4m44 0h4" stroke="oklch(0.68 0.013 250)" stroke-width="2.5" stroke-linecap="round"/>
-    <text x="50" y="52.5" text-anchor="middle" font-size="5" letter-spacing="1" fill="oklch(0.70 0.01 248)" font-family="inherit">TESLA</text>
-  </svg></div>
-  <div class="screens">
-    <div class="cab-screen" id="cluster" role="group" aria-label="Driving instruments">
-      <div class="cs-speed"><b id="cspd">0</b><span>mph</span><span id="regen" hidden>Regen</span><em id="cgear">D</em></div>
-      <div class="cs-row"><span class="battery"><i id="cbatt"></i></span><b id="cbattPct">100%</b><b class="push" id="cpwr">0 kW</b></div>
-      <div class="cs-row"><small>Avg</small><b id="ceff">–</b><small class="push">Cargo</small><b id="ccargo">–</b></div>
-    </div>
-    <div class="cab-screen" id="navScreen" role="group" aria-label="Route map">
-      <svg id="map" viewBox="0 0 240 120" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Route overview">
-        <polyline id="mapRoad" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <g id="mapBays"></g>
-        <circle id="mapGate" r="3"/>
-        <circle id="mapDock" r="3.5"/>
-        <circle id="mapGoal" r="5"/>
-        <path id="mapTruck" d="M7 0 L-5 4.5 L-2.5 0 L-5 -4.5 Z"/>
-      </svg>
-      <div id="mapInfo"></div>
+<!-- ===== Career UI markup, driven by ui.js: in-drive HUD ===== -->
+<div class="hud" id="hud">
+  <div class="ui-speed" id="ui-speed">
+    <div class="ui-pill ui-gauge">
+      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span>
+        <div class="ui-limit" id="ui-limit" role="img" aria-label="Speed limit" hidden><small>Speed<br>limit</small><b id="ui-limit-value"></b></div></div>
+      <div class="ui-gauge-batt" data-t-label="battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span><span class="ui-batt-low" id="battLow" data-t="batteryLow" hidden></span></div>
     </div>
   </div>
-</div>
-
-<div class="hud">
-  <div class="card speed"><b id="spd">0</b><small>mph</small><span class="gear" id="gearLabel">D</span></div>
-  <div class="card objective"><svg id="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z" fill="#e82127"/></svg><span id="obj">Loading…</span></div>
-  <div class="card stats">
-    <div class="stat"><small>Battery</small><br><span class="battery"><i id="batt"></i></span> <b id="battPct">100%</b></div>
-    <div class="stat"><small>Power</small><br><b id="pwr">0 kW</b></div>
-    <div class="stat"><small>Avg</small><br><b id="eff">–</b></div>
-    <div class="stat"><small>Cargo</small><br><b id="cargo">–</b></div>
+  <div class="ui-center">
+    <div class="ui-pill ui-obj" id="ui-obj" role="status">
+      <div class="ui-obj-main"><span class="ui-arrow" id="arrow" aria-hidden="true"></span><span id="obj"></span><span id="ui-dist" hidden></span><button class="ui-act" id="ui-act" type="button" hidden></button></div>
+      <div class="ui-section" id="ui-section" hidden><span id="ui-section-label"></span><b id="ui-section-value"></b><i class="ui-section-track"><b id="ui-section-bar"></b></i></div>
+      <div class="ui-obj-detail"><span id="ui-detail"></span></div>
+      <i class="ui-obj-progress"><b id="ui-progress"></b></i>
+    </div>
+    <div class="ui-warn" id="ui-warn" role="alert" hidden><span id="ui-warn-icon"></span><span id="ui-warn-text"></span></div>
+    <div class="ui-pill ui-hint" id="ui-hint" role="status" hidden><span class="ui-hint-tag" data-t="tip"></span><span id="ui-hint-text"></span></div>
   </div>
   <div class="tools">
-    <button id="cam" aria-label="Change camera">CAM</button>
-    <button id="snd" aria-label="SND: Cab sound" aria-pressed="true">SND</button>
+    <button id="cam" data-t-label="changeCamera"></button>
+    <button id="snd" data-t-label="sound" aria-pressed="true"></button>
+    <button id="pause" data-t-label="pause"></button>
   </div>
 </div>
+<!-- ===== end HUD ===== -->
 
 <div class="controls">
-  <div class="steer" id="steer" aria-label="Steering"><div class="track"></div><div class="knob" id="knob"></div></div>
+  <div class="steer" id="steer" data-t-label="steering"><span class="steer-label" data-t="steerPad"></span><div class="track"></div><div class="knob" id="knob"></div></div>
   <div class="right">
-    <button id="gear" aria-label="Toggle drive or reverse">D</button>
-    <div class="pedal" id="brake" aria-label="Brake"><i></i><span>BRAKE</span></div>
-    <div class="pedal" id="accel" aria-label="Accelerator"><i></i><span>GO</span></div>
+    <button id="gear" data-t-label="gearToggle">D</button>
+    <div class="pedal" id="brake" data-t-label="brake"><i></i><span data-t="brake"></span></div>
+    <div class="pedal" id="accel" data-t-label="accelerator"><i></i><span data-t="go"></span></div>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
-<div class="overlay" id="start">
-  <div class="sheet">
-    <h1>Tesla <em>Semi</em> Sim</h1>
-    <p>Couple the trailer, take it up the 4% climb, and back it into the green dock bay. Manage speed, battery and cargo.</p>
-    <div class="loads" id="loads"></div>
-    <button class="primary" id="go">Start shift</button>
-    <div class="help">Touch: steer with the left pad. Brake and GO are pressure pedals, so press higher for more. D/R changes gear when you're stopped. CAM cycles Chase, Cab and Top; reverse always uses the top-down docking view. Sound starts with the shift. Tap SND to mute.<br>
-      Keyboard: arrows or WASD, R for gear, C for camera, M for sound.<span class="tip"><br>On a phone, use Share → Add to Home Screen to play fullscreen.</span></div>
+<!-- ===== Career UI markup, driven by ui.js: board and brief, pause, results ===== -->
+<section class="ui-screen ui-board" id="board" data-t-label="career">
+  <div class="ui-career">
+    <div class="ui-career-head">
+      <div><h1 class="ui-career-title" data-t="career"></h1><div id="careerSub"></div></div>
+      <b id="careerPay"></b>
+    </div>
+    <div class="ui-list" id="missionList" role="listbox" data-t-label="missions"><i class="ui-list-sel" aria-hidden="true"></i></div>
+    <p class="ui-tip keys" data-t="tipKeys"></p>
+    <p class="ui-tip home" data-t="tipHome"></p>
+    <p class="ui-foot"><span data-t="disclaimer"></span> <button class="ui-link" id="settingsOpen" type="button" data-t="settings"></button><button class="ui-link" id="creditsOpen" type="button" data-t="credits"></button></p>
   </div>
-</div>
-
-<div class="overlay" id="end" hidden>
-  <div class="sheet">
-    <h1 id="endTitle">Delivered</h1>
-    <div class="stars" id="stars"></div>
-    <div class="score" id="score">0</div>
-    <div class="results" id="results"></div>
-    <button class="primary" id="again">Drive again</button>
+  <div class="ui-brief" id="brief">
+    <div class="ui-eyebrow"><span id="briefEyebrow"></span></div>
+    <h2 class="ui-b-title"><span id="briefTitle"></span></h2>
+    <div class="ui-b-text"><span id="briefText"></span></div>
+    <dl class="ui-facts">
+      <div class="ui-fact-cargo"><dt data-t="cargo"></dt><dd><span id="factCargo"></span></dd><dd class="ui-weight"><span id="factWeight"></span></dd></div>
+      <div id="factDistWrap" hidden><dt data-t="distance"></dt><dd id="factDist"></dd></div>
+      <div><dt data-t="par"></dt><dd id="factPar"></dd></div>
+      <div><dt data-t="pay"></dt><dd id="factPay"></dd></div>
+    </dl>
+    <p id="briefNote" hidden></p>
+    <div class="ui-brief-actions">
+      <button class="ui-secondary" id="discard" type="button" data-t="startOver" hidden></button>
+      <button class="ui-primary" id="go" type="button"><span id="goLabel">Drive</span></button>
+    </div>
   </div>
-</div>
+</section>
 
-<div class="overlay" id="rotate"><div class="sheet"><h1>Rotate your phone</h1><p>Tesla Semi Sim plays in landscape.</p></div></div>
+<section class="ui-screen ui-center-screen" id="pauseSheet" data-t-label="paused">
+  <div class="ui-sheet">
+    <div class="ui-eyebrow"><span data-t="paused"></span> · <span id="pauseTime"></span></div>
+    <h2 class="ui-sheet-title" id="pauseTitle"></h2>
+    <button class="ui-primary" id="resume" type="button" data-t="resume"></button>
+    <div class="ui-pause-actions"><button class="ui-secondary" id="restart" type="button" data-t="restart"></button><button class="ui-secondary" id="toCareer" type="button" data-t="career"></button></div>
+    <button class="ui-link" id="pauseSettings" type="button" data-t="settings"></button>
+  </div>
+</section>
 
-<script src="vendor/three.min.js"></script>
+<section class="ui-screen ui-center-screen" id="results" data-t-label="results">
+  <div class="ui-results-card">
+    <div>
+      <div id="resStatus"></div>
+      <h2 id="resTitle"></h2>
+      <div class="ui-res-stars" id="resStars" role="img"></div>
+      <div id="resPay"></div>
+      <div class="ui-res-score"><span data-t="score"></span><b id="resScore"></b><span id="resBest" data-t="newBest" hidden></span></div>
+      <p id="resReason"></p>
+    </div>
+    <div class="ui-res-side">
+      <ul class="ui-highlights" id="resHighlights"></ul>
+    </div>
+    <div class="ui-res-actions"><button class="ui-secondary" id="resAlt" type="button"></button><button class="ui-primary" id="resMain" type="button"></button></div>
+  </div>
+</section>
+<dialog class="ui-credits" id="credits" aria-labelledby="creditsTitle">
+  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="creditsTitle" data-t="credits"></h2><button class="ui-secondary" id="creditsClose" type="button" data-t="close"></button></div>
+  <div class="ui-credits-body">
+    <p data-t="disclaimer"></p>
+    <h3 data-t="creditsMapHead"></h3>
+    <p data-t="creditsMap"></p>
+    <h3 data-t="creditsSoftwareHead"></h3>
+    <p data-t="creditsSoftware"></p>
+    <h3 data-t="creditsSoundHead"></h3>
+    <p data-t="creditsSound"></p>
+    <table><thead><tr><th data-t="creditsFile"></th><th data-t="creditsAuthor"></th><th data-t="creditsLicence"></th></tr></thead><tbody>
+        <tr><td>int_road_50kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
+        <tr><td>int_road_90kmh.m4a</td><td>klankbeeld</td><td>CC BY 4.0</td></tr>
+        <tr><td>int_road_coarse.m4a</td><td>laughatlantic</td><td>CC0</td></tr>
+        <tr><td>ext_truck_roadside.m4a</td><td>cognito perceptu</td><td>CC0</td></tr>
+        <tr><td>ext_truck_passby.m4a</td><td>Profispiesser</td><td>CC0</td></tr>
+        <tr><td>ext_joint_thump.m4a</td><td>blaukreuz</td><td>CC0</td></tr>
+        <tr><td>ext_gravel.m4a</td><td>OBXJohn</td><td>CC0</td></tr>
+        <tr><td>int_gravel.m4a</td><td>kyles</td><td>CC0</td></tr>
+        <tr><td>int_wind.m4a</td><td>FunWithSound</td><td>CC0</td></tr>
+        <tr><td>ext_wind.m4a</td><td>felix.blume</td><td>CC0</td></tr>
+        <tr><td>air_brake_release.m4a</td><td>chripei</td><td>CC0</td></tr>
+        <tr><td>air_parkbrake_set.m4a</td><td>rabbydaw</td><td>CC0</td></tr>
+        <tr><td>air_compressor_cycle.m4a</td><td>lmbubec</td><td>CC0</td></tr>
+        <tr><td>mech_coupling_clunk.m4a</td><td>goose278</td><td>CC0</td></tr>
+        <tr><td>mech_dock_thud.m4a</td><td>DDT197</td><td>CC0</td></tr>
+        <tr><td>mech_bump_thump_int.m4a</td><td>kyles</td><td>CC0</td></tr>
+    </tbody></table>
+    <p data-t="creditsChanged"></p>
+    <h3 data-t="creditsInspirationHead"></h3>
+    <p data-t="creditsInspiration"></p>
+  </div>
+</dialog>
+<dialog class="ui-credits ui-settings" id="settings" aria-labelledby="settingsTitle">
+  <div class="ui-credits-head"><h2 class="ui-sheet-title" id="settingsTitle" data-t="settings"></h2><button class="ui-secondary" id="settingsClose" type="button" data-t="close"></button></div>
+  <div class="ui-credits-body" id="settingsBody"></div>
+</dialog>
+<!-- ===== end career UI markup ===== -->
+
+<div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title" data-t="rotateTitle"></h2><p class="ui-sheet-text" data-t="rotateText"></p></div></div>
+
+<script src="map.js"></script>
+<script src="ground.js"></script>
 <script src="sim.js"></script>
-<script>
-'use strict';
-const { WORLD, PARAMS, LOADS, MPH } = Sim;
+<script src="missions.js"></script>
+<script type="module">
+import * as T from 'three';
+import { createUI, T as words, settings, fmt } from './ui.js';
+import { buildWorld } from './world.js';
+import { buildCab } from './cab.js';
+import { createAudio } from './audio.js';
+import { createTraffic } from './traffic.js';
+const { PARAMS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
 const canvas = $('c');
@@ -249,31 +525,11 @@ const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ---------- State ----------
-let load = 'full', s = null, prev = null, running = false, camMode = 1, waypoint = 0, goal = [0, 0];
+let s = null, prev = null, running = false, camMode = 1, goal = [0, 0];
 const CAMS = ['Chase', 'Cab', 'Top'];
-const portrait = matchMedia('(orientation: portrait)');
+const portrait = matchMedia('(orientation: portrait) and (pointer: coarse)');   // only a phone or tablet held upright pauses
 const fullMotion = matchMedia('(prefers-reduced-motion: no-preference)');
-const best = k => { try { return +localStorage['semi-best-' + k] || 0; } catch { return 0; } };
-const route = WORLD.roads[0].pts.slice(1).concat([WORLD.gate, [WORLD.dock.x, WORLD.dock.y + 25]]);
 const snap = st => ({ x: st.x, y: st.y, th: st.th, psi: st.psi, kx: st.kx, ky: st.ky, kpsi: st.kpsi, coupled: st.coupled });
-
-const mapToSvg = (() => {
-  const pad = 10, pts = [...WORLD.roads[0].pts, WORLD.gate, [WORLD.dock.x, WORLD.dock.y]];
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const k = Math.min((240 - 2 * pad) / (x1 - x0), (120 - 2 * pad) / (y1 - y0));
-  const ox = pad + (240 - 2 * pad - (x1 - x0) * k) / 2, oy = pad + (120 - 2 * pad - (y1 - y0) * k) / 2;
-  return p => [ox + (p[0] - x0) * k, 120 - oy - (p[1] - y0) * k];
-})();
-{
-  const at = (el, p) => { const [x, y] = mapToSvg(p); el.setAttribute('cx', x); el.setAttribute('cy', y); };
-  $('mapRoad').setAttribute('points', WORLD.roads[0].pts.map(p => mapToSvg(p).map(n => n.toFixed(1)).join(',')).join(' '));
-  at($('mapGate'), WORLD.gate); at($('mapDock'), [WORLD.dock.x, WORLD.dock.y]);
-  $('mapBays').innerHTML = WORLD.bays.map(x => {
-    const [bx, by] = mapToSvg([x, WORLD.dock.y]);
-    return `<rect x="${(bx - 4).toFixed(1)}" y="${(by - 3).toFixed(1)}" width="8" height="6" rx="1.5" fill="${x === WORLD.dock.x ? 'var(--ok)' : 'oklch(0.45 0.02 260)'}"/>`;
-  }).join('');
-}
 
 // ---------- Input ----------
 const input = { steer: 0, throttle: 0, brake: 0 };
@@ -296,11 +552,11 @@ function resetInput() {
   for (const release of releases) release();
   keys.clear();
   touch.steer = null; touch.throttle = touch.brake = 0;
-  input.steer = input.throttle = input.brake = 0; keySteer = 0;
+  input.steer = input.throttle = input.brake = 0; keySteer = keyBrake = 0; tapped.clear();
 }
 bindPad($('steer'), e => {
   const r = $('steer').getBoundingClientRect();
-  touch.steer = clamp((e.clientX - (r.left + r.width / 2)) / (r.width / 2 - 34), -1, 1);
+  touch.steer = padSteer((e.clientX - (r.left + r.width / 2)) / (r.width / 2 - 34));
 }, () => { touch.steer = null; });
 for (const name of ['accel', 'brake']) {
   const el = $(name), key = name === 'accel' ? 'throttle' : 'brake';
@@ -316,6 +572,8 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
+  if (!ui) return;   // still booting
+  if (e.target.closest?.('dialog')) return;   // a sheet such as Settings keeps its own keys
   if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   if (e.repeat) return;
@@ -323,36 +581,60 @@ addEventListener('keydown', e => {
   audio.unlock();
   if (k === 'r') toggleGear();
   else if (k === 'c') cycleCam();
-  else if (k === 'enter' && !running) startOrRestart();
-  else keys.add(k);
+  else if (k === 'enter' && !running) ui.primary();
+  else if (k === 'escape' || k === 'p') ui.pause();
+  else if (k === 'u') ui.hitch();
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
+  else { keys.add(k); tapped.add(k); }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', resetInput);
+// Leaving the window lets go of every key, so the rig would roll on unattended: pause the drive instead.
+addEventListener('blur', () => { resetInput(); if (ui?.screen === 'drive') ui.pause(); });
 portrait.addEventListener('change', () => { resetInput(); if (portrait.matches) audio.quiet(); else audio.resume(); });
 
-let keySteer = 0;
+// Feel: tuned against the cohesion baseline's key ramp, stick dead zone and eased FOV; sim.js owns the vehicle.
+// Steering pad: a dead zone so a resting thumb holds straight, then expo for fine corrections near centre.
+const padSteer = x => { const a = clamp((Math.abs(x) - 0.08) / 0.92, 0, 1); return Math.sign(x) * (0.6 * a + 0.4 * a ** 3); };
+// Keys: a held steer key winds on slower as speed rises (90% in 0.3 s parked, 0.9 s at 60 mph), since steer 1 asks
+// for the stability-control limit; it self-centres in 0.2 s, and a smoothstep removes the edge where a push starts.
+// The brake key bites at 55% and squeezes to full over 0.5 s, so a tap slows and a hold stops hard.
+// tapped: a key pressed and released between two frames still counts for one frame, so no press is ever lost.
+// Steering sensitivity (Settings) bends the curve but keeps full lock at full input: gentle is finer near centre.
+const STEER_CURVE = { low: 1.4, normal: 1, high: 0.7 };
+let keySteer = 0, keyBrake = 0;
+const tapped = new Set();
 function readInput(dt) {
-  const left = keys.has('arrowleft') || keys.has('a'), right = keys.has('arrowright') || keys.has('d');
-  const target = (right ? 1 : 0) - (left ? 1 : 0);
-  keySteer += clamp(target - keySteer, -2.5 * dt, 2.5 * dt);
-  input.steer = touch.steer ?? keySteer;
-  input.throttle = Math.max(touch.throttle, keys.has('arrowup') || keys.has('w') ? 1 : 0);
-  input.brake = Math.max(touch.brake, keys.has('arrowdown') || keys.has('s') || keys.has(' ') ? 1 : 0);
+  const held = k => keys.has(k) || tapped.has(k);
+  const left = held('arrowleft') || held('a'), right = held('arrowright') || held('d');
+  const target = (right ? 1 : 0) - (left ? 1 : 0), pace = s ? clamp(Math.abs(s.v) / 27, 0, 1) : 0;
+  const rate = target && Math.sign(target) === Math.sign(keySteer || target) ? 1 / (0.35 + 0.75 * pace) : 5;
+  keySteer += clamp(target - keySteer, -rate * dt, rate * dt);
+  const ks = Math.min(1, Math.abs(keySteer));
+  const steer = touch.steer ?? Math.sign(keySteer) * ks * ks * (3 - 2 * ks);
+  input.steer = Math.sign(steer) * Math.abs(steer) ** STEER_CURVE[settings.steer];
+  const braking = held('arrowdown') || held('s') || held(' ');
+  keyBrake = braking ? Math.min(1, Math.max(0.55, keyBrake + dt / 0.5 * 0.45)) : 0;
+  input.throttle = Math.max(touch.throttle, held('arrowup') || held('w') ? 1 : 0);
+  input.brake = Math.max(touch.brake, keyBrake);
+  tapped.clear();
   $('knob').style.transform = `translateX(${input.steer * ($('steer').clientWidth / 2 - 34)}px) rotate(${input.steer * 90}deg)`;
   $('accel').firstElementChild.style.height = input.throttle * 100 + '%';
   $('brake').firstElementChild.style.height = input.brake * 100 + '%';
 }
 
-function toggleGear() {
-  if (!s) return;
-  if (Math.abs(s.v) > 0.3) return toast('Stop before changing gear');
-  s.gear = -s.gear;
+function showGear() {
   const r = s.gear < 0;
   $('gear').textContent = $('gearLabel').textContent = r ? 'R' : 'D';
   $('gear').classList.toggle('r', r); $('gearLabel').classList.toggle('r', r);
+}
+function toggleGear() {
+  if (!s) return;
+  if (Math.abs(s.v) > 0.3) return toast(words.stopToShift);
+  s.gear = -s.gear;
+  showGear();
   audio.cue('shift');
 }
-function cycleCam() { camMode = (camMode + 1) % CAMS.length; toast(s.gear < 0 ? 'Reverse uses the top camera' : CAMS[camMode] + ' camera', 900); }
+function cycleCam() { camMode = (camMode + 1) % CAMS.length; ui.learn('camera'); toast(s.gear < 0 ? words.reverseCamera : words.cameraToast(CAMS[camMode]), 900); }
 
 let toastTimer = 0;
 function toast(msg, ms = 2200) {
@@ -360,201 +642,94 @@ function toast(msg, ms = 2200) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// ---------- Audio: original synthesis, using the live drive state ----------
-const CAB_CUES = {
-  shift: { length: 0.07, from: 980, to: 360, level: 0.18 },
-  coupled: { length: 0.24, from: 920, to: 175, level: 0.52 },
-  impact: { length: 0.24, from: 530, to: 130, level: 0.48 },
-  air: { length: 0.21, from: 2050, to: 710, level: 0.24 },
-};
-const audio = {
-  ctx: null, on: true, audible: false, nextMix: 0, reverseSince: null, nextImpact: 0, brakeHeld: false,
-  get canPlay() { return this.on && running && !portrait.matches && !document.hidden; },
-  unlock() {
-    if (!this.canPlay) return;
-    if (!this.ctx || this.ctx.state === 'closed') {
-      this.quiet();
-      this.nextImpact = 0;
-      try {
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) return this.unavailable();
-        const c = this.ctx = new Context();
-        this.master = c.createGain(); this.master.gain.value = 0;
-        // ponytail: one mono cabin filter; tune separate source curves if measured recordings become available.
-        this.cabFilter = c.createBiquadFilter(); this.cabFilter.frequency.value = 2200; this.cabFilter.Q.value = 0;
-        this.cabFilter.connect(this.master).connect(c.destination);
-        const voice = (source, type, hz) => {
-          const filter = c.createBiquadFilter(), amp = c.createGain();
-          filter.type = type; filter.frequency.value = hz; filter.Q.value = 0.7;
-          amp.gain.value = 0;
-          source.connect(filter).connect(amp).connect(this.cabFilter);
-          return { filter, level: amp.gain };
-        };
-        const oscillator = (type, hz) => {
-          const source = c.createOscillator(); source.type = type; source.frequency.value = hz;
-          source.start();
-          return source;
-        };
-        this.fundamental = oscillator('sine', 88);
-        this.harmonic = oscillator('triangle', 176);
-        this.motor = voice(this.fundamental, 'lowpass', 1100);
-        this.whine = voice(this.harmonic, 'lowpass', 1500);
-        this.reverse = voice(oscillator('triangle', 825), 'lowpass', 1800);
-        this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-        const samples = this.noise.getChannelData(0);
-        for (let i = 0; i < samples.length; i++) samples[i] = 2 * Math.random() - 1;
-        const bed = c.createBufferSource(); bed.buffer = this.noise; bed.loop = true;
-        this.road = voice(bed, 'bandpass', 340);
-        this.air = voice(bed, 'bandpass', 1350);
-        bed.start();
-        c.onstatechange = () => { if (this.ctx === c && c.state !== 'running') this.quiet(); };
-      } catch { return this.unavailable(); }
-    }
-    this.resume();
+// ---------- Audio wiring (audio.js owns the sound) ----------
+const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS, words });
+// ---------- end audio wiring ----------
+
+// ---------- Career UI (ui.js): board, brief, HUD, pause, results and the saved run ----------
+// ui.js owns each run from brief to results. These hooks are the only places it reaches into the loop, input and audio.
+// The board is built while the GPU compiles the scene's shaders, below; until then ui is null.
+let ui = null;
+const uiHooks = {
+  Missions, Sim, map: GameMap,
+  drive(run, fresh) {
+    s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
+    if (fresh) { camMode = CAMS.indexOf(settings.camera); traffic.reset(); }
+    running = true; document.body.classList.add('playing'); audio.unlock();
+    if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
   },
-  resume() {
-    const c = this.ctx;
-    if (this.canPlay && (c?.state === 'suspended' || c?.state === 'interrupted')) c.resume().catch(() => {});
-  },
-  unavailable() {
-    if (this.ctx) this.ctx.close().catch(() => {});
-    this.ctx = null;
-    this.on = false;
-    const button = $('snd');
-    button.disabled = true; button.setAttribute('aria-pressed', 'false');
-    toast('Sound unavailable', 1200);
-  },
-  toggle() {
-    const button = $('snd');
-    if (button.disabled) return;
-    this.on = !this.on;
-    button.setAttribute('aria-pressed', String(this.on));
-    if (this.on) this.unlock(); else this.quiet();
-    if (!button.disabled) toast(this.on ? 'Sound on' : 'Sound off', 900);
-  },
-  quiet() {
-    this.brakeHeld = false;
-    this.reverseSince = null;
-    if (!this.audible) return;
-    this.audible = false;
-    const c = this.ctx;
-    if (c.state === 'running') this.master.gain.setTargetAtTime(0, c.currentTime, 0.014);
-    else if (c.state !== 'closed') this.master.gain.setValueAtTime(0, c.currentTime);
-  },
-  cue(kind) {
-    const c = this.ctx;
-    if (!this.audible || !this.canPlay || c?.state !== 'running') return;
-    const now = c.currentTime, { length, from, to, level } = CAB_CUES[kind];
-    if (kind === 'impact') {
-      if (now < this.nextImpact) return;
-      this.nextImpact = now + 0.26;
-    }
-    const source = c.createBufferSource(), tone = c.createBiquadFilter(), amp = c.createGain();
-    source.buffer = this.noise;
-    tone.type = 'bandpass'; tone.Q.value = 1.15; tone.frequency.setValueAtTime(from, now);
-    tone.frequency.exponentialRampToValueAtTime(to, now + length);
-    amp.gain.setValueAtTime(0, now);
-    amp.gain.linearRampToValueAtTime(level, now + 0.008);
-    amp.gain.exponentialRampToValueAtTime(0.001, now + length);
-    source.connect(tone).connect(amp).connect(this.cabFilter);
-    source.onended = () => { source.disconnect(); tone.disconnect(); amp.disconnect(); };
-    source.start(now, Math.random() * 1.5, length);
-  },
-  update(state, command, view) {
-    const c = this.ctx;
-    if (!this.canPlay || c?.state !== 'running') return this.quiet();
-    const now = c.currentTime;
-    if (!this.audible) {
-      this.audible = true; this.nextMix = now;
-      this.master.gain.setTargetAtTime(0.72, now, 0.035);
-    }
-    if (now < this.nextMix) return;
-    this.nextMix = now + 0.03;
-    const aim = (param, value, glide = 0.055) => param.setTargetAtTime(value, now, glide);
-    const speed = Math.abs(state.v), pace = clamp(speed / 27, 0, 1), moving = clamp(speed / 2, 0, 1);
-    const drive = Math.sqrt(clamp((state.power - PARAMS.auxPower) * PARAMS.efficiency / PARAMS.peakPower, 0, 1));
-    const regen = Math.sqrt(clamp(-state.power / PARAMS.regenPower, 0, 1));
-    const pitch = 88 + speed * 15;
-    aim(this.cabFilter.frequency, view === 'Cab' ? 2200 : 3600);
-    aim(this.fundamental.frequency, pitch);
-    aim(this.harmonic.frequency, pitch * (2 + 0.65 * regen));
-    aim(this.motor.level, moving * (0.006 + 0.068 * drive + 0.018 * regen));
-    aim(this.whine.level, moving * (0.018 * drive + 0.033 * regen));
-    aim(this.road.filter.frequency, 320 + 300 * pace);
-    aim(this.road.level, Math.pow(pace, 0.75) * (state.offRoad ? 0.63 : 0.31));
-    aim(this.air.level, 0.018 + 0.19 * pace * pace);
-    if (state.gear < 0) this.reverseSince ??= now; else this.reverseSince = null;
-    const pulse = this.reverseSince !== null && (now - this.reverseSince) % 0.95 < 0.22;
-    aim(this.reverse.level, pulse ? 0.036 : 0, 0.018);
-    if (this.brakeHeld && command.brake <= 0.15) this.cue('air');
-    this.brakeHeld = speed < 0.45 && command.brake > 0.25;
+  park() { running = false; resetInput(); document.body.classList.remove('playing'); },
+  show(run) { s = run.s; prev = snap(s); },
+  // Sections carry the step id; dock and park steps get their own sound, every other section the generic one.
+  cue(beat, detail) {
+    if (beat === 'coupled' || beat === 'uncoupled' || beat === 'pay') audio.cue(beat);
+    if (beat === 'coupled') navigator.vibrate?.(40);
+    else if (beat === 'section') audio.cue(/dock|door/i.test(detail?.id) ? 'dock' : /park|stall|slot/i.test(detail?.id) ? 'park' : 'section');
+    else if (beat === 'star') { audio.cue('star' + clamp(detail | 0, 1, 3)); navigator.vibrate?.(20); }
+    else if (beat === 'impact') { audio.cue('impact'); navigator.vibrate?.(150); }
+    else if (beat === 'complete') navigator.vibrate?.([60, 60, 60]);
+    else if (beat === 'reward') navigator.vibrate?.(20);
   },
 };
+$('creditsOpen').addEventListener('click', () => $('credits').showModal());
+$('creditsClose').addEventListener('click', () => $('credits').close());
+for (const id of ['settingsOpen', 'pauseSettings']) $(id).addEventListener('click', () => $('settings').showModal());
+$('settingsClose').addEventListener('click', () => $('settings').close());
+// ---------- end career UI wiring ----------
 
 // ---------- Rendering: Three.js scene. Sim (x, y) maps to world (x, elevation, y); local +X is forward ----------
-const T = THREE, P = PARAMS;
+const P = PARAMS;
+// Device tier, read once. A touch-first screen with a short side under 600 CSS px is a phone. A phone is already sharp
+// at 1.35x and a tablet at 1.25x: a third to a half of the fill a full 2-3x costs, on GPUs that throttle long before
+// a desktop's. min is the floor adaptive resolution may shed to.
+// ceiling: a desktop window moved to a screen with another devicePixelRatio keeps the first screen's cap.
+const touchFirst = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches;
+// The steer pad, pedals and gear button show on a device with a touch screen, and appear on the first touch anywhere
+// else. A Mac never shows them; its keys drive.
+document.body.dataset.input = touchFirst || navigator.maxTouchPoints > 0 ? 'touch' : 'keys';
+addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') document.body.dataset.input = 'touch'; }, true);
+const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
+  : Math.min(screen.width, screen.height) < 600 ? { max: 1.35, min: 0.7, shadow: 1024 } : { max: 1.25, min: 0.7, shadow: 1024 };
 let renderer;
-try { renderer = new T.WebGLRenderer({ canvas, antialias: true }); } catch (e) {
-  $('start').querySelector('p').textContent = 'This browser cannot start WebGL, which the 3D view needs.'; $('go').hidden = true; throw e;
+// MSAA stays on: nothing post-processes the frame, and tile GPUs resolve it cheaply.
+try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) {
+  (ui = createUI(uiHooks)).fatal(words.noWebGL); throw e;
 }
+renderer.outputColorSpace = T.SRGBColorSpace;
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
 renderer.shadowMap.enabled = true;
-const scene = new T.Scene(), SKY = '#b9d3e8', cam = new T.PerspectiveCamera(50, 1, 1, 2500);
-scene.background = new T.Color(SKY); scene.fog = new T.Fog(SKY, 150, 1100);
-const sun = new T.DirectionalLight('#fff3dc', 2.6);
-sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.normalBias = 0.3;
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 400 });
-scene.add(new T.HemisphereLight('#ffffff', '#5a6b4a', 1.8), sun, sun.target);
+const scene = new T.Scene(), cam = new T.PerspectiveCamera(50, 1, 1, 2500);
+// world.js owns the look: sky, sun, haze, ground, road, yards, scenery, tone mapping and the shared PBR materials.
+// ---- World wiring: the real-scale map, streamed around the camera ----
+// Missions step against Missions.world(MAP), which already holds the parked Semis world.js draws.
+const MAP = globalThis.GameMap, SPAWN = MAP.slots.find(sl => sl.id === 'validation-start');
+const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow }, MAP, [SPAWN.x, SPAWN.y]);
+cam.far = world.far;
+Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
+// Traffic on the public roads. Its outlines join the missions' collision world, so the rig can hit them.
+const traffic = createTraffic(scene, MAP, world, Ground.roadClass, { count: touchFirst ? 14 : 24, maxGrade: Sim.MAX_GRADE });
+Missions.world(MAP).movers = traffic.movers;
+// ---- End world wiring ----
 
-function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); // capped: phones gain little above 2x and pay in GPU fill rate
+function resize() {   // keeps the pixel ratio adaptive resolution settled on, rather than snapping back to the cap
   renderer.setSize(innerWidth, innerHeight, false);
   cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
+// A lost WebGL context (GPU reset, memory pressure, a backgrounded tab on iOS) comes back through three.js, which
+// re-uploads geometry and canvas textures. What the GPU itself drew is drawn again here.
+canvas.addEventListener('webglcontextrestored', () => { world.restore(); cabInt.restore(); resize(); });
 
-const mat = (color, o) => new T.MeshLambertMaterial({ color, ...o });
-const elev = (x, y) => Sim.elevation(WORLD, x, y);
-const DARK = mat('#23272c'), GLASS = mat('#18222e'), WHITE = mat('#f1f3f5');
-const lampOff = mat('#5a0d10'), lamp = mat('#5a0d10', { emissive: '#ff2a2a' });
+const mat = (color, o) => new T.MeshStandardMaterial({ color, roughness: 0.5, ...o });
+const elev = world.heightAt;
+const { trim: DARK, glass: GLASS, paint: WHITE } = world.materials;
+const lamp = mat('#5a0d10', { emissive: '#ff2a2a' });
 
 // Box centred on (x, z) with its base at y. w runs along X, d along Z.
 function block(w, h, d, m, x, y, z, parent = scene) {
   const b = new T.Mesh(new T.BoxGeometry(w, h, d), typeof m === 'string' ? mat(m) : m);
   b.position.set(x, y + h / 2, z); b.castShadow = b.receiveShadow = true; parent.add(b); return b;
 }
-
-// Flat ribbon along path [[x, y, nx, ny]] that follows the terrain. layer stacks ground < paved < road < paint.
-function strip(path, off, hw, layer, color, dash) {
-  const pos = [], idx = [];
-  path.forEach(([x, y, nx, ny], i) => {
-    for (const o of [off - hw, off + hw]) pos.push(x + nx * o, elev(x + nx * o, y + ny * o) + layer * 0.04, y + ny * o);
-    if (i && (!dash || i % 6 < 3)) { const a = 2 * i - 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  });
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new T.Mesh(g, mat(color, { polygonOffset: true, polygonOffsetFactor: -layer, polygonOffsetUnits: -layer }));
-  m.receiveShadow = true; scene.add(m);
-}
-
-// Road centreline sampled every 2 m so it hugs the grade breaks; normals averaged over 32 m to round the corners.
-const roadPath = [];
-WORLD.roads[0].pts.forEach((p, i, a) => {
-  const q = a[i + 1]; if (!q) return;
-  const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-  for (let d = 0; d < len; d += 2) roadPath.push([p[0] + (q[0] - p[0]) * d / len, p[1] + (q[1] - p[1]) * d / len]);
-});
-roadPath.forEach((p, i, a) => {
-  const [ax, ay] = a[Math.max(0, i - 8)], [bx, by] = a[Math.min(a.length - 1, i + 8)], l = Math.hypot(bx - ax, by - ay);
-  p.push((by - ay) / l, (ax - bx) / l);
-});
-const climb = WORLD.climb;
-strip([700, climb.y0, climb.y1, -1700].map(y => [525, y, -1, 0]), 0, 1800, 0, '#5d7f45');   // ground, bent exactly at the grade breaks
-strip(roadPath, 0, WORLD.roads[0].width / 2, 2, '#3f4348');
-strip(roadPath, 0, 0.2, 3, '#f2c94c', true);
-for (const side of [-6.5, 6.5]) strip(roadPath, side, 0.12, 3, '#e8e6df');
-
-const span = r => [r[2][0] - r[0][0], r[2][1] - r[0][1], (r[0][0] + r[2][0]) / 2, (r[0][1] + r[2][1]) / 2];
-for (const r of WORLD.paved) { const [w, d, x, y] = span(r); block(w, 0.06, d, '#62666d', x, elev(x, y), y); }
 
 const wheelGeo = new T.CylinderGeometry(0.52, 0.52, 1, 16).rotateX(Math.PI / 2);
 function wheels(g, x, w = 0.6) {
@@ -571,42 +746,26 @@ function makeTrailer(tail) {   // origin at the kingpin
   block(0.06, 0.25, 2.2, tail, mid - P.trailerLength / 2, 1.35, 0, g);
   g.rotation.order = 'YZX'; scene.add(g); return g;
 }
-// Sets a vehicle on the terrain, pitched so the point len ahead (negative: behind) also touches the ground.
-function place(g, x, y, heading, len) {
-  const e = elev(x, y);
-  g.position.set(x, e, y);
-  g.rotation.set(0, -heading, Math.atan((elev(x + Math.cos(heading) * len, y + Math.sin(heading) * len) - e) / len));
+// Sets a vehicle on the ground on three contacts: both ends of the axle at (x, y), and the axle len ahead (negative:
+// behind). Pitch follows the slope along the rig; roll follows it across, so neither side's wheels sink into a bank.
+// Each wheel stays on the surface it is on where a yard road crosses an apron or roads overlap: it reads the height
+// nearest the rig's last one. After a jump (a restart, a new run) the rig lands on the surface nearest the ground.
+// Where two roads meet at different heights a contact can still land on the other one, so the lean is capped at the
+// steepest grade the dynamics feel (Sim.MAX_GRADE): what the driver sees matches what the truck does.
+// Suspension: the ground is drawn as flat facets, so the rig eases into each new slope over about 0.1 s rather than
+// snapping at a facet edge. After a jump it lands level with the ground at once.
+const lean = (dz, d) => Math.atan(clamp(dz / d, -Sim.MAX_GRADE, Sim.MAX_GRADE));
+function place(g, x, y, heading, len, dt) {
+  const c = Math.cos(heading), n = Math.sin(heading), w = P.width / 2, u = g.userData;
+  const ref = u.at && Math.hypot(x - u.at[0], y - u.at[1]) < 5 ? g.position.y : undefined;
+  const left = elev(x - n * w, y + c * w, ref), right = elev(x + n * w, y - c * w, ref), e = (left + right) / 2;
+  const roll = lean(right - left, P.width), pitch = lean(elev(x + c * len, y + n * len, ref) - e, len);
+  const k = ref === undefined ? 1 : 1 - Math.exp(-dt / 0.1);
+  u.roll = ref === undefined ? roll : u.roll + (roll - u.roll) * k;
+  u.pitch = ref === undefined ? pitch : u.pitch + (pitch - u.pitch) * k;
+  g.position.set(x, e, y); u.at = [x, y];
+  g.rotation.set(u.roll, -heading, u.pitch);
 }
-
-for (const r of WORLD.boxes) {
-  const [w, d, x, y] = span(r), e = elev(x, y);
-  if (Math.abs(Math.max(w, d) - P.trailerLength) < 0.1) {                          // parked trailers, nose away from the dock
-    if (w > d) place(makeTrailer(lampOff), r[2][0] - P.kingpinToFront, y, 0, 1);
-    else place(makeTrailer(lampOff), x, r[2][1] - P.kingpinToFront, Math.PI / 2, 1);
-  } else if (Math.min(w, d) <= 12) block(w, 2.5, d, '#8f949b', x, e, y);            // perimeter walls
-  else block(w, 9, d, '#3b4552', x, e, y);                                         // buildings
-}
-for (const bx of WORLD.bays) {
-  const d = WORLD.dock, color = bx === d.x ? '#3ddc84' : '#aeb4bb', e = elev(bx, d.y);
-  block(4.4, 0.03, 18, color, bx, e + 0.07, d.y + 9).castShadow = false;
-  block(3.2, 3, 0.3, color, bx, e + 1.2, d.y + 0.05);
-}
-
-const inRect = (r, x, y, pad) => x > r[0][0] - pad && x < r[2][0] + pad && y > r[0][1] - pad && y < r[2][1] + pad;
-const trees = [];
-roadPath.forEach(([x, y, nx, ny], i) => {
-  if (i % 9) return;
-  for (const k of [-2.6, -1, 1, 2.6]) {
-    const off = k * (16 + i * 7919 % 37), tx = x + nx * off, ty = y + ny * off;
-    if (![...WORLD.boxes, ...WORLD.paved].some(r => inRect(r, tx, ty, 6)) && !roadPath.some(([rx, ry]) => Math.hypot(rx - tx, ry - ty) < 13)) trees.push([tx, ty, 2 + i % 3]);
-  }
-});
-const pines = new T.InstancedMesh(new T.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), mat('#ffffff'), trees.length);
-trees.forEach(([x, y, r], i) => {
-  pines.setMatrixAt(i, new T.Matrix4().makeScale(r, r * 3.2, r).setPosition(x, elev(x, y), y));
-  pines.setColorAt(i, new T.Color().setHSL(0.3, 0.45, 0.2 + i % 5 * 0.025));
-});
-pines.castShadow = true; pines.frustumCulled = false; scene.add(pines);
 
 // Tractor: origin at the rear axle on the ground. body leans; wheels stay planted.
 const tractor = new T.Group(), body = new T.Group();
@@ -618,12 +777,19 @@ const cab = new T.Mesh(new T.ExtrudeGeometry(new T.Shape(profile.map(p => new T.
 cab.castShadow = true; body.add(cab);
 const shield = block(0.06, 1.6, P.width - 0.3, GLASS, 0, 0, 0, body);
 shield.position.set(F - 1.03, 3.11, 0); shield.rotation.z = Math.atan2(0.9, 1.6);
-block(1.5, 0.8, P.width + 0.04, GLASS, 3.75, 2.75, 0, body);                                                // side windows
+const sideWin = block(1.5, 0.8, P.width + 0.04, GLASS, 3.75, 2.75, 0, body);                                // side windows
 block(0.06, 0.1, P.width - 0.3, mat('#ffffff', { emissive: '#ffffff' }), F, 1.25, 0, body);                 // light bar
 block(0.06, 0.15, 1.9, lamp, F - P.tractorLength, 0.85, 0, body);
 const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
+// ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
+const cabInt = buildCab(T, { params: P, words: words.cab, fmt });
+cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
+const extCab = [cab, shield, sideWin];
+// nav feed for the right screen: the mission route, target and objective text from ui.js.
+const navFeed = () => ui.nav() ?? { route: null, target: null, dest: '' };
+// ---- /cab.js wiring ----
 
 const beacon = new T.Mesh(new T.CylinderGeometry(1.6, 1.6, 40, 24, 1, true),
   new T.MeshBasicMaterial({ color: '#3ddc84', transparent: true, opacity: 0.35, side: T.DoubleSide, depthWrite: false, fog: false }));
@@ -635,154 +801,180 @@ function lerpState(a, b, t) {
 }
 
 // Cameras cut between views and ease within one. upAng is the heading that points up the screen, for the HUD arrow.
-let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '';
+// Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
+// Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
+// Free look: drag the scene (mouse, trackpad or a finger off the controls) to look around; let go and the view eases
+// back to straight ahead. A drag across the whole window turns the view half way round. Chase and Cab only.
+const freeLook = { yaw: 0, pitch: 0, id: null, x: 0, y: 0 };
+canvas.addEventListener('pointerdown', e => {
+  if (freeLook.id !== null || !running) return;
+  freeLook.id = e.pointerId; freeLook.x = e.clientX; freeLook.y = e.clientY; canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== freeLook.id) return;
+  freeLook.yaw = clamp(freeLook.yaw - (e.clientX - freeLook.x) / innerWidth * Math.PI, -Math.PI, Math.PI);
+  freeLook.pitch = clamp(freeLook.pitch - (e.clientY - freeLook.y) / innerHeight * Math.PI / 2, -0.5, 0.6);
+  freeLook.x = e.clientX; freeLook.y = e.clientY;
+});
+const endLook = e => { if (e.pointerId === freeLook.id) freeLook.id = null; };
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endLook);
+const camAudio = { dist: 14, vr: 0 }; let lastDist = 14;   // audio.update reads distance and radial speed for Doppler
+let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0, fovNow = 0;
+const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0, y: 0 }, shake = { x: 0 };
+const spring = (o, target, w, z, dt) => {
+  const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
+  for (let i = 0; i < n; i++) { o.v += (-w * w * (o.x - target) - 2 * z * w * o.v) * h; o.x += o.v * h; }
+};
+// Vertical FOV in degrees, narrowed so the horizontal FOV never exceeds hMax: ultrawide phones keep a 16:9 view.
+// The speed FOV eases; a new window shape snaps, so framing never lags a rotation or resize.
+let fovSnap = true; addEventListener('resize', () => { fovSnap = true; });
+function setFov(vDeg, hMaxDeg, near, dt = 0, cut = true) {
+  vDeg = fovNow = cut || fovSnap ? vDeg : fovNow + (vDeg - fovNow) * (1 - Math.exp(-dt / 0.4)); fovSnap = false;
+  const vMax = 2 * Math.atan(Math.tan(hMaxDeg * Math.PI / 360) / cam.aspect) * 180 / Math.PI, f = Math.min(vDeg, vMax);
+  if (Math.abs(cam.fov - f) > 0.01 || cam.near !== near) { cam.fov = f; cam.near = near; cam.updateProjectionMatrix(); }
+}
+const _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), CAM_FWD = new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), -Math.PI / 2);
 function render(v, dt) {
-  const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st);
-  place(tractor, v.x, v.y, v.th, P.wheelbase);
-  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle);
+  const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st), calm = !fullMotion.matches;
+  clock += dt;
+  place(tractor, v.x, v.y, v.th, P.wheelbase, dt);
+  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle, dt); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle, dt);
   front.forEach(w => { w.rotation.y = -s.delta; });
-  body.rotation.z += (s.accel * 0.008 - body.rotation.z) * k;       // squat and dive
+  // Squat and dive follow the tyres' drive or brake force, which is the change in speed plus gravity's pull along
+  // the slope: a truck coasting downhill speeds up with no squat, and one holding speed uphill squats a little.
+  const pull = s.accel + 9.81 * Math.sin(tractor.rotation.z);
+  body.rotation.z += (pull * 0.004 - body.rotation.z) * k;
   body.rotation.x += (-s.latAccel * 0.012 - body.rotation.x) * k;   // roll out of the turn
   lamp.emissiveIntensity = input.brake > 0 ? 3 : 0.4;
 
   const view = !running ? 'Orbit' : s.gear < 0 ? 'Top' : CAMS[camMode], cut = view !== lastView;
-  if (cut) { document.body.dataset.view = view.toLowerCase(); $('cam').textContent = view === 'Top' && s.gear < 0 ? 'TOP' : CAMS[camMode].toUpperCase(); }
-  tractor.visible = view !== 'Cab';
-  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y);
+  if (cut) {
+    document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', words.cameraIs(view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]));
+    const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
+  }
+  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = tractor.position.y, pace = clamp(sp / 27, 0, 1);
+  if (freeLook.id === null || view === 'Top') {   // eases home in about half a second once released
+    const kl = view === 'Top' ? 1 : 1 - Math.exp(-dt / 0.18); freeLook.yaw -= freeLook.yaw * kl; freeLook.pitch -= freeLook.pitch * kl;
+  }
   lastView = view;
   if (view === 'Top') {   // looks straight down with the direction of travel up the screen
-    const back = s.gear < 0, a = back ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
-    const [cx, cy] = !back ? [v.x, v.y] : v.coupled ? Sim.trailerRear(st) : [hx, hy];
+    const rev = s.gear < 0, a = rev ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
+    const [cx, cy] = !rev ? [v.x, v.y] : v.coupled ? Sim.trailerRear(st) : [hx, hy];
     upAng = topAng = cut ? a : topAng + wrap(a - topAng) * k;
     const ux = Math.cos(topAng), uy = Math.sin(topAng), lx = cx + ux * 6, ly = cy + uy * 6;
+    setFov(50, 180, 1);
     cam.up.set(ux, 0, uy); cam.position.set(lx, elev(cx, cy) + 48 + sp * 2, ly); cam.lookAt(lx, 0, ly);
   } else if (view === 'Cab') {
-    const wheelTravel = fullMotion.matches ? 900 : 150; // Degrees from center: roughly five turns lock to lock.
-    $('cabWheel').style.transform = `rotate(${(s.delta / P.maxSteer * wheelTravel).toFixed(1)}deg)`;
-    const pitch = fullMotion.matches ? clamp(body.rotation.z * 0.65, -0.016, 0.016) : 0;
-    const roll = fullMotion.matches ? clamp(body.rotation.x * 0.45, -0.012, 0.012) : 0;
+    cabInt.wheel(s.delta / P.maxSteer * (calm ? 150 : 900) * Math.PI / 180);   // about five turns lock to lock
+    cabInt.update(s, dt, navFeed());
+    // head motion: low-passed, tiny, opposite the acceleration; road texture shake from speed, rough ground and bumps
+    const hk = 1 - Math.exp(-dt * 7), m = calm ? 0 : 1;
+    // An air-suspended cab and seat soak up most of the road: the owner found the first tuning too shaky, so road
+    // texture is a few millimetres and the head moves about a third of what it did.
+    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.012);
+    const amp = ((sp > 0.5 ? 0.0004 + sp * 0.00002 + (s.offRoad ? 0.0015 : 0) : 0) + shake.x) * m;
+    head.z += (clamp(-s.latAccel * 0.0015, -0.02, 0.02) * m - head.z) * hk;
+    head.x += (clamp(-s.accel * 0.0015, -0.02, 0.02) * m - head.x) * hk;
+    head.p += (clamp(-s.accel * 0.0008, -0.004, 0.004) * m - head.p) * hk;
+    head.r += (clamp(-s.latAccel * 0.0005, -0.004, 0.004) * m - head.r) * hk;
+    // the driver glances into the turn: up to 0.1 rad of yaw with the wheel, eased like the rest of the head
+    head.y += (clamp(-s.delta / P.maxSteer * 0.16, -0.1, 0.1) * m - head.y) * (1 - Math.exp(-dt * 4));
+    const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
+    body.updateWorldMatrix(true, false);
+    cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
+    // a high centre seat looks down at a low dash: wide phones get up to 8 degrees, so the dash screens sit above the touch controls
+    const look = -clamp((cam.aspect - 1.3) * 10, 0, 8) * Math.PI / 180;
+    // A driver's head holds the horizon: the eyes take back most of the cab's pitch on a grade or under power, so
+    // the dash tilts in view and the road ahead stays put.
+    const LEVEL = calm ? 0.9 : 0.7;
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.1 + freeLook.pitch - LEVEL * (tractor.rotation.z + body.rotation.z), head.y + clamp(freeLook.yaw, -2.4, 2.4), head.r + sr, 'YXZ')));
     upAng = v.th;
-    cam.up.set(-fy * roll, 1, fx * roll);
-    cam.position.set(v.x + fx * 4.9, e + 3.05, v.y + fy * 4.9);
-    cam.lookAt(v.x + fx * 40, elev(v.x + fx * 40, v.y + fy * 40) + 1.5 + 35 * pitch, v.y + fy * 40);
+    // at least 92 degrees across, so near-square screens (iPad) still frame both dash screens
+    const vWide = 2 * Math.atan(Math.tan(46 * Math.PI / 180) / cam.aspect) * 180 / Math.PI;
+    setFov(Math.max(66, vWide) + (calm ? 0 : pace * 3), 100, 0.3, dt, cut);
   } else {
+    // chase: the camera heading eases toward the truck's; the offset springs back and up, with surge lag
     orbit = running ? 0 : orbit + dt * 0.15;
+    // the heading eases at 3/s but never trails the truck by more than 0.3 rad, so a tight turn keeps the rig framed
     camYaw = cut && running ? v.th : camYaw + wrap(v.th - camYaw) * k / 2;
+    if (running) camYaw = v.th - clamp(wrap(v.th - camYaw), -0.3, 0.3);
     upAng = camYaw + orbit;
-    const d = (v.coupled ? 27 : 13) + sp * 0.25;
-    cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * d, e + (v.coupled ? 10 : 5.5), v.y - Math.sin(upAng) * d);
+    const dBack = (v.coupled ? 27 : 13) + sp * 0.25 + (calm ? 0 : clamp(s.accel * 0.35, -2, 2)), dUp = v.coupled ? 10 : 5.5;
+    if (cut) { back.x = dBack; back.v = 0; rise.x = dUp; rise.v = 0; }
+    const w = calm ? 12 : 4.5; spring(back, dBack, w, 0.9, dt); spring(rise, dUp, w, 0.9, dt);
+    setFov(55 + (calm ? 0 : pace * 8), 90, 1, dt, cut);
+    // free look orbits the rig; the camera never drops below 1.5 m over the ground it stands above
+    const ang = upAng - freeLook.yaw, lift = Math.sin(-freeLook.pitch) * back.x;
+    const px = v.x - Math.cos(ang) * back.x, py = v.y - Math.sin(ang) * back.x;
+    cam.up.set(0, 1, 0); cam.position.set(px, Math.max(e + rise.x + lift, elev(px, py) + 1.5), py);
     cam.lookAt(v.x + fx * 6, e + 2.5, v.y + fy * 6);
   }
-  const sx = Math.round(v.x / 8) * 8, sy = Math.round(v.y / 8) * 8;   // snapped so shadow edges do not shimmer
-  sun.position.set(sx + 60, e + 120, sy + 80); sun.target.position.set(sx, e, sy);
-  beacon.visible = s.phase !== 'done' && view !== 'Top';   // from above it would cover the target beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
+  world.follow(tractor, trailer);
+  beacon.visible = !!ui.target() && view !== 'Top';   // from above it would cover the target
+  beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
+  camAudio.dist = cam.position.distanceTo(_v.set(v.x, e + 2, v.y));
+  camAudio.vr = cut ? 0 : (lastDist - camAudio.dist) / Math.max(dt, 1e-3); lastDist = camAudio.dist;   // positive while closing
+  if (view === 'Cab') cabInt.renderViews(renderer, scene, on => { for (const m of extCab) m.visible = on; });
   renderer.render(scene, cam);
 }
 
-// ---------- HUD ----------
-const fmtTime = t => `${t / 60 | 0}:${String(t % 60 | 0).padStart(2, '0')}`;
-const PHASE_LABEL = { couple: 'Couple trailer', deliver: 'Delivery yard', dock: 'Loading bay', done: 'Delivered' };
-function objective() {
-  if (s.phase === 'couple') return [[s.kx, s.ky], s.gear > 0 ? 'Shift to R and back slowly under the trailer' : 'Back slowly under the trailer kingpin'];
-  if (s.phase === 'deliver') {
-    while (waypoint < route.length - 1 && Math.hypot(route[waypoint][0] - s.x, route[waypoint][1] - s.y) < 30) waypoint++;
-    const grade = Sim.elevation(WORLD, s.x, s.y) > 0 && Sim.elevation(WORLD, s.x, s.y) < WORLD.climb.rise ? ' · 4% climb' : '';
-    return [route[waypoint], `Deliver to the yard${grade}`];
-  }
-  if (s.phase === 'dock') return [[WORLD.dock.x, WORLD.dock.y], 'Reverse into the green bay'];
-  return [[s.x, s.y], 'Delivered'];
-}
-
+// ---------- Beacon target. The career HUD, objective and results live in ui.js; the cab screens in cab.js ----------
 function hud() {
-  $('spd').textContent = Math.round(Math.abs(s.v) / MPH);
-  const pct = s.batteryKWh / PARAMS.batteryKWh * 100;
-  $('battPct').textContent = pct.toFixed(1) + '%';
-  $('batt').style.width = `calc(${pct}% - 2px)`;
-  const kw = s.power / 1000;
-  $('pwr').textContent = `${kw < 0 ? '' : '+'}${kw.toFixed(0)} kW`;
-  $('pwr').style.color = kw < 0 ? 'var(--ok)' : '';
-  $('eff').textContent = s.distance > 200 ? `${(s.energyKWh / (s.distance / 1609.344)).toFixed(2)} kWh/mi` : '–';
-  $('cargo').textContent = s.coupled ? Math.round(s.cargoCondition * 100) + '%' : '–';
-  const [[tx, ty], text] = objective(); goal = [tx, ty];
-  const dist = Math.hypot(tx - s.x, ty - s.y);
-  $('obj').textContent = `${text}${s.phase === 'deliver' ? ` · ${(dist / 1609.344 * 5280 | 0).toLocaleString()} ft` : ''} · ${fmtTime(s.time)}`;
-  $('arrow').style.transform = `rotate(${Math.atan2(ty - s.y, tx - s.x) - upAng}rad)`;
-  $('cspd').textContent = Math.round(Math.abs(s.v) / MPH);
-  $('cbattPct').textContent = pct.toFixed(1) + '%';
-  $('cbatt').style.width = `calc(${pct}% - 2px)`;
-  $('cpwr').textContent = $('pwr').textContent;
-  $('cpwr').style.color = kw < 0 ? 'var(--ok)' : '';
-  $('regen').hidden = kw >= -1;
-  $('ceff').textContent = $('eff').textContent;
-  $('ccargo').textContent = $('cargo').textContent;
-  $('cgear').textContent = s.gear < 0 ? 'R' : 'D';
-  $('cgear').classList.toggle('r', s.gear < 0);
-  const [mx, my] = mapToSvg([s.x, s.y]), [gx, gy] = mapToSvg(goal);
-  $('mapTruck').setAttribute('transform', `translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${(-s.th * 180 / Math.PI).toFixed(1)})`);
-  $('mapGoal').setAttribute('cx', gx); $('mapGoal').setAttribute('cy', gy);
-  $('mapInfo').textContent = `${PHASE_LABEL[s.phase] || ''} · ${dist >= 1609.344 ? (dist / 1609.344).toFixed(1) + ' mi' : Math.round(dist) + ' m'}`;
+  goal = ui.target() ?? [s.x, s.y];
 }
 
-function handleEvents() {
-  for (const e of s.events.splice(0)) {
-    if (e === 'coupled') { toast('Trailer coupled. Shift to D and follow the arrow.'); navigator.vibrate?.(40); audio.cue('coupled'); }
-    else if (e === 'yard') toast('In the yard. Back into the green bay.');
-    else if (e === 'collision') { toast('Collision!', 1200); navigator.vibrate?.(150); audio.cue('impact'); }
-    else if (e === 'jackknife') { toast('Jackknife! Straighten the steering.', 1600); navigator.vibrate?.(150); audio.cue('impact'); }
-    else if (e === 'docked') finish();
-  }
-  if (s.batteryKWh <= 0 && running) { running = false; showEnd('Battery depleted'); }
-}
-
-function finish() { running = false; navigator.vibrate?.([60, 60, 60]); setTimeout(() => showEnd('Delivered'), 400); }
-function showEnd(title) {
-  $('endTitle').textContent = title;
-  const won = title === 'Delivered', old = best(s.load), stars = !won ? 0 : s.score >= 950 ? 3 : s.score >= 850 ? 2 : 1;   // 3 needs a clean run: one collision costs 50 plus cargo damage
-  if (won && s.score > old) try { localStorage['semi-best-' + s.load] = s.score; } catch {}
-  $('stars').textContent = won ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
-  $('score').textContent = won ? s.score : '0';
-  const rows = [['Time', fmtTime(s.time)], ['Energy used', s.energyKWh.toFixed(1) + ' kWh'],
-    ['Average', s.distance > 200 ? (s.energyKWh / (s.distance / 1609.344)).toFixed(2) + ' kWh/mi' : '–'],
-    ['Distance', (s.distance / 1609.344).toFixed(2) + ' mi'], ['Collisions', s.collisions], ['Cargo condition', Math.round(s.cargoCondition * 100) + '%'],
-    ['Load', LOADS[s.load].label], ['Best', won && s.score > old ? 'New best' : old || '–']];
-  $('results').innerHTML = rows.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
-  $('end').hidden = false; document.body.classList.remove('playing');
-}
-
-// ---------- Start / restart ----------
-function drawLoads() {
-  $('loads').replaceChildren(...Object.entries(LOADS).map(([key, l]) => {
-    const b = document.createElement('button'), lb = (PARAMS.tractorMass + PARAMS.trailerMass + l.cargo) * 2.20462 / 1000;
-    b.innerHTML = `${l.label.split(' ')[0]}<small>${lb.toFixed(0)}k lb GCW${best(key) ? ' · best ' + best(key) : ''}</small>`;
-    b.setAttribute('aria-pressed', key === load);
-    b.onclick = () => { load = key; drawLoads(); };
-    return b;
-  }));
-}
-drawLoads();
-function startOrRestart() {
-  s = Sim.createState(load); prev = snap(s); waypoint = 0; camMode = 1; resetInput();
-  $('gear').textContent = $('gearLabel').textContent = 'D'; $('gear').classList.remove('r'); $('gearLabel').classList.remove('r');
-  $('start').hidden = $('end').hidden = true; running = true; document.body.classList.add('playing'); audio.unlock();
-  if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
-  toast('Shift to R and back under the trailer');
-}
-$('go').onclick = startOrRestart;
-$('again').onclick = () => { $('end').hidden = true; $('start').hidden = false; drawLoads(); };
+// ---------- Frame pacing: adaptive resolution and the ?debug=1 frame stats ----------
+// Sheds pixel ratio when the mean frame runs past 21 ms (under ~48 fps) and probes back up when frames have headroom.
+// Headroom is judged against the display's own refresh, because a 60 Hz screen never paces faster than 16.7 ms.
+// A probe that drops frames is undone and the next one waits twice as long, so a GPU on the edge settles instead of
+// reallocating the drawing buffer, a visible hitch, every few seconds.
+// ceiling: frame time cannot tell CPU from GPU cost, so CPU-bound frames also shed pixels they would not save.
+const stats = new URLSearchParams(location.search).get('debug') === '1'
+  ? document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'stats' })) : null;
+const adaptResolution = (() => {
+  const max = renderer.getPixelRatio(), min = Math.min(max, TIER.min), periods = [];
+  let sum = 0, frames = 0, shortest = Infinity, worst = 0, cooldown = 2.5, goodFor = 0, probeAfter = 3, probeFrom = 0;
+  const apply = ratio => { renderer.setPixelRatio(ratio); cooldown = 2; goodFor = 0; };
+  return dt => {
+    if (dt >= 0.25) return;   // frame() clamps tab-resume gaps to 0.25 s; they say nothing about the GPU
+    sum += dt; frames++; shortest = Math.min(shortest, dt); worst = Math.max(worst, dt); cooldown -= dt;
+    if (sum < 1) return;
+    const ms = sum / frames * 1000, ratio = renderer.getPixelRatio(), { calls, triangles } = renderer.info.render;
+    if (stats) stats.textContent = `${ms.toFixed(1)} ms mean  ${(worst * 1000).toFixed(1)} worst\n${ratio.toFixed(2)}x  ${calls} draws  ${triangles} tris`;
+    periods.push(Math.max(4, shortest * 1000)); if (periods.length > 10) periods.shift();   // shortest recent frames: the refresh
+    sum = frames = worst = 0; shortest = Infinity;
+    if (cooldown > 0) return;
+    const good = ms < Math.min(18, Math.min(...periods) * 1.1);   // paced at the refresh: 16.7-17.5 ms at 60 Hz, 8.3-9 at 120 Hz
+    if (probeFrom) {
+      const from = probeFrom; probeFrom = 0;
+      if (!good) { probeAfter = Math.min(48, probeAfter * 2); return apply(from); }
+      probeAfter = 3;
+    }
+    if (ms > 21) { goodFor = 0; if (ratio > min) apply(Math.max(min, ratio - (ms > 34 ? 0.25 : 0.12))); }
+    else if (!good) goodFor = 0;
+    else if (++goodFor >= probeAfter && ratio < max) { probeFrom = ratio; apply(Math.min(max, ratio + 0.12)); }
+  };
+})();
 
 // ---------- Loop: fixed 60 Hz physics, interpolated rendering ----------
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, frames = 0;
 function frame(now) {
+  // The second frame starts once the first is on screen and the page answers input: tools/robust-probe.mjs reads it.
+  if (++frames === 2) performance.mark('first-frame');
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
   readInput(dt);
   if (running && !portrait.matches) {
     acc += dt;
-    while (acc >= DT) { prev = snap(s); Sim.step(s, input, DT); acc -= DT; }
-    handleEvents();
+    while (acc >= DT) { prev = snap(s); ui.step(input, DT); acc -= DT; }
   }
   hud();
+  ui.frame(running && !portrait.matches ? dt : 0, upAng);
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
-  audio.update(s, input, lastView);
+  traffic.update(running && !portrait.matches ? dt : 0,
+    { x: s.x, y: s.y, th: s.th, v: s.v, shapes: s.coupled ? [Sim.tractorShape(s, false), Sim.trailerShape(s)] : [Sim.tractorShape(s, false)] });
+  world.update(cam.position);   // streams map chunks around the camera
+  audio.update(s, input, lastView, camAudio);
+  adaptResolution(dt);
   requestAnimationFrame(frame);
 }
 document.addEventListener('visibilitychange', () => {
@@ -790,8 +982,28 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { resetInput(); audio.quiet(); }
   else audio.resume();
 });
+// Sound back after a call, Siri or another app: on return from the back-forward cache or focus, and on any tap or
+// key, since some browsers resume a context only inside a gesture.
+for (const type of ['pageshow', 'focus']) addEventListener(type, () => audio.resume());
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => audio.resume(), true);
+{ // touch controls wake on any touch and dim again 1.5 s after the last finger lifts
+  const pad = document.querySelector('.controls'); let held = 0, nap = 0;
+  pad.addEventListener('pointerdown', () => { held++; clearTimeout(nap); pad.classList.add('awake'); }, true);
+  const lift = () => { held = Math.max(0, held - 1); if (!held) nap = setTimeout(() => pad.classList.remove('awake'), 1500); };
+  addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
+}
 resize();
-s = Sim.createState(load); prev = snap(s);
+// tests/cockpit.test.js reads these by name, and module scope hides them from the page.
+Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },
+  lastView: { get: () => lastView }, audio: { get: () => audio }, input: { get: () => input }, keys: { get: () => keys }, touch: { get: () => touch },
+  ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt }, navFeed: { get: () => navFeed }, tractor: { get: () => tractor } });
+// Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
+// so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
+// The board is built while the GPU compiles: neither changes what the other produces.
+const compiled = renderer.compileAsync(scene, cam);
+ui = createUI(uiHooks);
+await compiled;
+last = performance.now();
 requestAnimationFrame(frame);
 </script>
 </body>

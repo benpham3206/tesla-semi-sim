@@ -1,11 +1,13 @@
 *
 !index.html
-!sim.js
-!icon.png
+!*.js
 !manifest.webmanifest
 !vercel.json
 !vendor
-!vendor/three.min.js
+!vendor/**
+!assets
+!assets/**
 !scripts
 !scripts/project
 !scripts/project/build
+!scripts/project/build.mjs

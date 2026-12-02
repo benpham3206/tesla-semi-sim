@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Ship only the game: the page, every root module, Three.js and any assets. Modules come and go with the game,
+# so the copy takes whatever exists; build.mjs then precaches exactly what landed in dist/.
+rm -rf dist
 mkdir -p dist/vendor
-cp index.html sim.js manifest.webmanifest icon.png dist/
-cp vendor/three.min.js dist/vendor/
+cp index.html manifest.webmanifest ./*.js dist/
+cp -R vendor/three dist/vendor/
+if [[ -d assets ]]; then cp -R assets dist/; fi
+# README media is not part of the game, so it must not enter the offline cache.
+rm -rf dist/assets/brand/readme
+node scripts/project/build.mjs dist

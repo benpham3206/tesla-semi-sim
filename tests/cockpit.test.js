@@ -4,11 +4,28 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { existsSync } = require('node:fs');
-const { mkdtemp, writeFile, rm } = require('node:fs/promises');
+const { mkdtemp, writeFile, rm, readFile } = require('node:fs/promises');
+const { createServer } = require('node:http');
 const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { extname, join, resolve, sep } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
+
+// ES modules do not load from file://, so the local check serves the repository the way a static host would.
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+async function serve(root) {
+  const server = createServer(async (req, res) => {
+    const file = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+    try {
+      if (!file.startsWith(root + sep)) throw new Error('outside root');
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' }).end(body);
+    } catch { res.writeHead(404).end(); }
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+}
 
 async function main() {
   const binary = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -20,7 +37,7 @@ async function main() {
   const chrome = spawn(binary, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader', '--mute-audio', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let socket;
+  let socket, server;
   try {
     const port = await new Promise((accept, reject) => {
       const timer = setTimeout(() => reject(new Error('Chrome did not start within 15 seconds.')), 15000);
@@ -90,9 +107,25 @@ async function main() {
     await call('Page.enable');
     await size(844, 390);
     await call('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    const gameUrl = process.argv[2] || pathToFileURL(resolve(__dirname, '../index.html')).href;
+    server = process.argv[2] ? null : await serve(resolve(__dirname, '..'));
+    const gameUrl = process.argv[2] || `http://127.0.0.1:${server.address().port}/`;
     await call('Page.navigate', { url: gameUrl });
     await until("typeof s !== 'undefined' && s !== null && typeof renderer !== 'undefined'");
+    // The cab screens are WebGL planes: project their corners to CSS pixels.
+    await js(`window.screenRects = () => cabInt.screens.map(m => {
+      const { width: w, height: h } = m.geometry.parameters, V = m.position.constructor;
+      m.updateWorldMatrix(true, false);
+      const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => m.localToWorld(new V(x, y, 0)).project(cam));
+      const xs = pts.map(p => (p.x + 1) / 2 * innerWidth), ys = pts.map(p => (1 - p.y) / 2 * innerHeight);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    })`);
+    await until("ui.screen === 'board' && $('go').getBoundingClientRect().width > 0");
+    const shown = await js("document.body.innerText.split('Fan-made. Not affiliated with or endorsed by Tesla, Inc.').join('')");
+    assert(!/tesla/i.test(shown), 'The game must not show Tesla text beyond the disclaimer.');
+    await js("$('creditsOpen').click()");
+    await until("$('credits').open && /OpenStreetMap/.test($('credits').innerText) && /klankbeeld/.test($('credits').innerText)");
+    await js("$('creditsClose').click()");
+    await until("!$('credits').open");
     await key('keyDown', 'w');
     await key('keyUp', 'w');
     assert(await js('audio.ctx === null'), 'Sound must not initialize before Start shift.');
@@ -110,19 +143,25 @@ async function main() {
     await until('audioRms() > .0005');
     await shot('cockpit-844');
     assert.equal(await js('lastView'), 'Cab', 'A new shift must start in the inside POV.');
-    assert.equal(await js("document.querySelectorAll('#cockpit .cab-screen').length"), 2, 'Cab has two screens.');
-    await until("document.getElementById('cockpit').getBoundingClientRect().height > 0");
+    assert.equal(await js("ui.screen"), 'drive', 'Drive starts the mission.');
+    assert(await js('cabInt.group.visible && cabInt.screens.length === 2'), 'Cab has two screens.');
+    // The board starts the real first mission: the rig spawns on its start slot, the HUD shows the objective,
+    // the cab nav reads the mission route, and the parked Semis world.js draws are the ones that collide.
+    assert(await js(`(() => { const sl = GameMap.slots.find(x => x.id === 'validation-start');
+      return Math.hypot(s.x - sl.x, s.y - sl.y) < 2; })()`), 'Mission 1 spawns at its start slot.');
+    await until(`(() => { const n = navFeed(), o = $('obj').textContent;
+      return n.route?.length > 1 && n.target && n.dest && o.includes(n.dest.slice(0, 12)); })()`);
+    assert(await js(`world.obstacles === Missions.world(GameMap).parked && world.obstacles.length > 0`),
+      'Parked Semis must be drawn from the collision world.');
 
-    const initialWheel = await js("getComputedStyle(document.getElementById('cabWheel')).transform");
+    // A right turn turns the wheel clockwise as the driver sees it: negative about the normal facing the driver.
     await key('keyDown', 'd');
-    await until('input.steer > 0.15');
-    assert.notEqual(await js("getComputedStyle(document.getElementById('cabWheel')).transform"), initialWheel,
-      'The wheel must respond to steering.');
+    await until('input.steer > 0.15 && cabInt.spin.rotation.z < -0.05');
     await key('keyUp', 'd');
     await key('keyDown', 'w');
     await until('s.v > 4 && s.power > 0');
     await key('keyUp', 'w');
-    await until("s.power < -1000 && !$('regen').hidden");
+    await until('s.power < -1000');
     await shot('regen-844');
     await key('keyDown', 's');
     await until('Math.abs(s.v) < 0.05');
@@ -148,8 +187,7 @@ async function main() {
 
     await js("document.getElementById('gear').click()");
     await until("s.gear < 0 && lastView === 'Top'");
-    assert.equal(await js("getComputedStyle(document.getElementById('cockpit')).display"), 'none',
-      'The cab must not cover the reverse docking view.');
+    assert(await js('!cabInt.group.visible'), 'The cab must not cover the reverse docking view.');
     await shot('reverse-top');
     await js("document.getElementById('gear').click()");
     await until("s.gear > 0 && lastView === 'Cab'");
@@ -162,6 +200,15 @@ async function main() {
     assert(await js("keys.has('w')"), 'A focused camera button must not block driving keys.');
     await key('keyUp', 'w');
     await js('document.activeElement.blur()');
+    await key('keyDown', 'p');
+    await key('keyUp', 'p');
+    await until("ui.screen === 'pause' && !running");
+    await js("$('resume').click()");
+    await until("ui.screen === 'drive' && running && lastView === 'Cab'");
+    assert(await js(`(() => { dispatchEvent(new Event('pagehide'));
+      const r = Missions.restore(localStorage.getItem('semi.run.v1'), GameMap);
+      return Missions.result(r).id === 'validation' && Math.hypot(r.s.x - s.x, r.s.y - s.y) < 1; })()`),
+      'Leaving the page saves the run in progress where it stands.');
 
     const pads = await js(`['steer', 'accel'].map((id, i) => {
       const r = document.getElementById(id).getBoundingClientRect();
@@ -189,22 +236,17 @@ async function main() {
     for (const [width, height] of [[667, 375], [780, 360], [915, 412], [1024, 768], [1180, 820], [1440, 900]]) {
       await size(width, height);
       await delay(160);
-      const fits = await js(`Array.from(document.querySelectorAll('#cockpit .cab-screen, #steer, #brake, #accel, #gear')).every(el => {
-        const r = el.getBoundingClientRect();
-        return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.top >= -1 &&
-          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
-      })`);
-      assert(fits, `Screens and controls must fit at ${width}×${height}.`);
-      const separate = await js(`Array.from(document.querySelectorAll('#cockpit .cab-screen')).every(screen => {
-        const a = screen.getBoundingClientRect();
+      const fits = await js(`[...screenRects(), ...['steer', 'brake', 'accel', 'gear'].map(id => $(id).getBoundingClientRect())].every(r =>
+        r.right - r.left >= 44 && r.bottom - r.top >= 44 && r.left >= -1 && r.top >= -1 &&
+          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1)`);
+      assert(fits, `Screens and controls must fit at ${width}×${height}: ${JSON.stringify(await js(`[...screenRects(), ...["steer", "brake", "accel", "gear"].map(id => $(id).getBoundingClientRect())].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))`))}`);
+      const separate = await js(`screenRects().every(a => {
         return ['steer', 'brake', 'accel', 'gear'].every(id => {
           const b = document.getElementById(id).getBoundingClientRect();
-          return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+          return a.right + 8 <= b.left || a.left >= b.right + 8 || a.bottom + 8 <= b.top || a.top >= b.bottom + 8;   // no near-tangents
         });
       })`);
-      assert(separate, `Touch controls must not cover an instrument screen at ${width}×${height}.`);
-      assert(await js("document.getElementById('mapInfo').scrollWidth <= document.getElementById('mapInfo').clientWidth"),
-        `Navigation text must fit at ${width}×${height}.`);
+      assert(separate, `Touch controls must stay at least 8 px clear of an instrument screen at ${width}×${height}.`);
       await shot(`cockpit-${width}`);
     }
     await size(844, 390);
@@ -226,10 +268,11 @@ async function main() {
     assert.deepEqual(errors, [], 'The browser must not throw.');
     assert(!network.some(url => /^https?:/.test(url) && new URL(url).origin !== new URL(gameUrl).origin),
       'The game must not load external resources.');
-    console.log('PASS: inside POV, lift-off regen, sound activation/mute/recovery, driving, reverse, two-thumb input, phone/tablet layouts, portrait pause/input release, no external assets.');
+    console.log('PASS: career board, credits, no Tesla text, inside POV, WebGL cab screens and wheel sign, pause, lift-off regen, sound activation/mute/recovery, driving, reverse, two-thumb input, phone/tablet layouts, portrait pause/input release, no external assets.');
     console.log(`Screenshots: ${output}`);
   } finally {
     socket?.close();
+    server?.close();
     if (chrome.exitCode === null) {
       chrome.kill('SIGTERM');
       await Promise.race([once(chrome, 'exit'), delay(3000)]);

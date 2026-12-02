@@ -1,0 +1,98 @@
+{
+ "int_road_50kmh": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "int_road_90kmh": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "int_road_coarse": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "ext_truck_roadside": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 224596,
+  "sampleRate": 44100
+ },
+ "ext_truck_passby": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "ext_joint_thump": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "ext_gravel": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 136396,
+  "sampleRate": 44100
+ },
+ "int_gravel": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "int_wind": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "ext_wind": {
+  "kind": "loop",
+  "loopStartSample": 4096,
+  "loopEndSample": 180496,
+  "sampleRate": 44100
+ },
+ "air_brake_release": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "air_parkbrake_set": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "air_compressor_cycle": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "mech_coupling_clunk": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "mech_dock_thud": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ },
+ "mech_bump_thump_int": {
+  "kind": "shot",
+  "loopStartSample": null,
+  "loopEndSample": null,
+  "sampleRate": 44100
+ }
+}
