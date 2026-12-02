@@ -48,6 +48,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 
   .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
     padding: 0 max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); pointer-events: none; }
+  /* Cab view: idle controls dim so the dash screens read; a touch wakes them in the same frame. */
+  body[data-view="cab"] .controls:not(.awake) > * { opacity: .6; transition: opacity .4s; }
+  @media (prefers-reduced-motion: reduce) { body[data-view="cab"] .controls > * { transition: none; } }
   .steer { pointer-events: auto; width: min(32vw, 300px); height: 88px; border-radius: 44px; background: var(--panel); position: relative; touch-action: none; }
   .steer-label { position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; color: var(--ui-ink2); font-size: 11px; line-height: 14px; pointer-events: none; }
   .steer .track { position: absolute; left: 44px; right: 44px; top: 36px; height: 4px; margin-top: -2px; background: rgba(255,255,255,.15); border-radius: 2px; }
@@ -758,8 +761,10 @@ const spring = (o, target, w, z, dt) => {
   for (let i = 0; i < n; i++) { o.v += (-w * w * (o.x - target) - 2 * z * w * o.v) * h; o.x += o.v * h; }
 };
 // Vertical FOV in degrees, narrowed so the horizontal FOV never exceeds hMax: ultrawide phones keep a 16:9 view.
+// The speed FOV eases; a new window shape snaps, so framing never lags a rotation or resize.
+let fovSnap = true; addEventListener('resize', () => { fovSnap = true; });
 function setFov(vDeg, hMaxDeg, near, dt = 0, cut = true) {
-  vDeg = fovNow = cut ? vDeg : fovNow + (vDeg - fovNow) * (1 - Math.exp(-dt / 0.4));
+  vDeg = fovNow = cut || fovSnap ? vDeg : fovNow + (vDeg - fovNow) * (1 - Math.exp(-dt / 0.4)); fovSnap = false;
   const vMax = 2 * Math.atan(Math.tan(hMaxDeg * Math.PI / 360) / cam.aspect) * 180 / Math.PI, f = Math.min(vDeg, vMax);
   if (Math.abs(cam.fov - f) > 0.01 || cam.near !== near) { cam.fov = f; cam.near = near; cam.updateProjectionMatrix(); }
 }
@@ -804,9 +809,13 @@ function render(v, dt) {
     const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
     body.updateWorldMatrix(true, false);
     cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
-    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(head.p + sy * 0.3, head.y, head.r + sr, 'YXZ')));
+    // a high centre seat looks down at a low dash: wide phones get up to 8 degrees, so the dash screens sit above the touch controls
+    const look = -clamp((cam.aspect - 1.3) * 10, 0, 8) * Math.PI / 180;
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.3, head.y, head.r + sr, 'YXZ')));
     upAng = v.th;
-    setFov(66 + (calm ? 0 : pace * 3), 100, 0.3, dt, cut);
+    // at least 92 degrees across, so near-square screens (iPad) still frame both dash screens
+    const vWide = 2 * Math.atan(Math.tan(46 * Math.PI / 180) / cam.aspect) * 180 / Math.PI;
+    setFov(Math.max(66, vWide) + (calm ? 0 : pace * 3), 100, 0.3, dt, cut);
   } else {
     // chase: the camera heading eases toward the truck's; the offset springs back and up, with surge lag
     orbit = running ? 0 : orbit + dt * 0.15;
@@ -893,6 +902,12 @@ document.addEventListener('visibilitychange', () => {
 // key, since some browsers resume a context only inside a gesture.
 for (const type of ['pageshow', 'focus']) addEventListener(type, () => audio.resume());
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => audio.resume(), true);
+{ // touch controls wake on any touch and dim again 1.5 s after the last finger lifts
+  const pad = document.querySelector('.controls'); let held = 0, nap = 0;
+  pad.addEventListener('pointerdown', () => { held++; clearTimeout(nap); pad.classList.add('awake'); }, true);
+  const lift = () => { held = Math.max(0, held - 1); if (!held) nap = setTimeout(() => pad.classList.remove('awake'), 1500); };
+  addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
+}
 resize();
 // tests/cockpit.test.js reads these by name, and module scope hides them from the page.
 Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, renderer: { get: () => renderer }, running: { get: () => running },

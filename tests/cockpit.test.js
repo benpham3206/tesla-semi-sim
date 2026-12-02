@@ -239,14 +239,14 @@ async function main() {
       const fits = await js(`[...screenRects(), ...['steer', 'brake', 'accel', 'gear'].map(id => $(id).getBoundingClientRect())].every(r =>
         r.right - r.left >= 44 && r.bottom - r.top >= 44 && r.left >= -1 && r.top >= -1 &&
           r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1)`);
-      assert(fits, `Screens and controls must fit at ${width}×${height}.`);
+      assert(fits, `Screens and controls must fit at ${width}×${height}: ${JSON.stringify(await js(`[...screenRects(), ...["steer", "brake", "accel", "gear"].map(id => $(id).getBoundingClientRect())].map(r => [r.left, r.top, r.right, r.bottom].map(Math.round))`))}`);
       const separate = await js(`screenRects().every(a => {
         return ['steer', 'brake', 'accel', 'gear'].every(id => {
           const b = document.getElementById(id).getBoundingClientRect();
-          return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+          return a.right + 8 <= b.left || a.left >= b.right + 8 || a.bottom + 8 <= b.top || a.top >= b.bottom + 8;   // no near-tangents
         });
       })`);
-      assert(separate, `Touch controls must not cover an instrument screen at ${width}×${height}.`);
+      assert(separate, `Touch controls must stay at least 8 px clear of an instrument screen at ${width}×${height}.`);
       await shot(`cockpit-${width}`);
     }
     await size(844, 390);
