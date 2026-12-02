@@ -40,7 +40,8 @@ const icon = (name, cls = '') => `<svg class="ui-icon${cls}" viewBox="0 0 256 25
 
 // ---------- Words: every player-facing string, in one table ----------
 // index.html names its strings with data-t (text) and data-t-label (aria-label); ui.js fills them at boot. Mission
-// titles, briefs and objectives come from missions.js, and the cab screens draw their own labels in cab.js.
+// titles, briefs and objectives come from missions.js, which words speeds in mph; `localText` shows them in the player's
+// units. cab.js and audio.js take their words from `T.cab` and `T.sound*` and their numbers from `fmt`.
 export const T = {
   disclaimer: 'Fan-made. Not affiliated with or endorsed by Tesla, Inc.',
   // Board and brief
@@ -80,7 +81,10 @@ export const T = {
     pedals: 'Pedals', pedals_left: 'Brake, Go', pedals_right: 'Go, Brake',
     camera: 'Start camera', camera_Chase: 'Chase', camera_Cab: 'Cab', camera_Top: 'Top',
   },
-  units: { mph: 'mph', kmh: 'km/h', ft: 'ft', mi: 'mi', m: 'm', km: 'km', lb: 'lb', kg: 'kg' },
+  units: { mph: 'mph', kmh: 'km/h', ft: 'ft', mi: 'mi', m: 'm', km: 'km', lb: 'lb', kg: 'kg', 'kWh/mi': 'kWh/mi', 'kWh/km': 'kWh/km' },
+  // Cab screens (cab.js) and sound toasts (audio.js)
+  cab: { brake: 'BRAKE', regen: 'REGEN', power: 'POWER', continue: 'Continue', noRoute: 'No route', toGo: d => `${d} to go` },
+  soundOn: 'Sound on', soundOff: 'Sound off', soundUnavailable: 'Sound unavailable', goodMark: 'Good',
   // Other screens
   rotateTitle: 'Rotate your phone', rotateText: 'Semi Sim plays in landscape.', noWebGL: 'This browser cannot start WebGL, which the 3D view needs.',
   creditsMapHead: 'Map and elevation',
@@ -112,6 +116,8 @@ const money = n => `$${Math.round(n).toLocaleString('en-US')}`;
 const weight = kg => metric() ? `${(Math.round(kg / 100) * 100).toLocaleString('en-US')} ${T.units.kg}`
   : `${(Math.round(kg / LB / 100) * 100).toLocaleString('en-US')} ${T.units.lb}`;
 const speedIn = mps => mps / (metric() ? KMH : MPH);
+// Missions word speeds as "10 mph"; show them as km/h when the player chose metric.
+const localText = text => metric() && text ? text.replace(/(\d+(?:\.\d+)?) mph/g, (_, n) => `${Math.round(n * 1.609344)} ${T.units.kmh}`) : text;
 const count = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 // A live distance in steps coarse enough to roll: 10 ft close in, 50 ft to a tenth of a mile, then tenths of a mile;
 // metric: 5 m close in, 25 m to a kilometre, then tenths of a kilometre.
@@ -128,7 +134,7 @@ function distance(m) {
   return m < 10 * MI ? `${(m / MI).toFixed(1)} ${u.mi}` : `${Math.round(m / MI)} ${u.mi}`;
 }
 // Values missions.js reports in US units, shown in the player's units.
-const TO_METRIC = { mph: [1.609344, 'kmh'], mi: [1.609344, 'km'], ft: [FT, 'm'], lb: [LB, 'kg'] };
+const TO_METRIC = { mph: [1.609344, 'kmh'], mi: [1.609344, 'km'], ft: [FT, 'm'], lb: [LB, 'kg'], 'kWh/mi': [1 / 1.609344, 'kWh/km'] };
 function valueText(value, unit) {
   if (value == null || value === '') return '';
   const c = metric() && typeof value === 'number' && TO_METRIC[unit];
@@ -139,6 +145,9 @@ function valueText(value, unit) {
   return unit ? `${text}${unit === '%' ? '' : ' '}${unit}` : text;
 }
 
+// What the cab screens read: speed and distances in the player's units, from the same code as the HUD.
+export const fmt = { speed: mps => Math.round(speedIn(Math.abs(mps))), speedUnit: () => T.units[settings.units], distance };
+
 // ---------- Motion: numbers roll by digit, words roll in place (Stageshow Count and Roll) ----------
 // Each digit column is a window over a strip of three decades, so a digit passing 9 rolls on into 0. Columns are keyed
 // from the right, so a value that gains a digit keeps its other digits in place. Changed digits roll last digit first;
@@ -146,7 +155,7 @@ function valueText(value, unit) {
 const STRIP = '012345678901234567890123456789';
 const isDigit = ch => ch >= '0' && ch <= '9';
 const span = (className, text) => Object.assign(document.createElement('span'), { className, textContent: text });
-function counter(el, { duration = 700, stagger = 45 } = {}) {
+function counter(el, { duration = 700, stagger = 45, settle = false } = {}) {
   let text = null, value = 0, shape = null, cols = [], homing = 0;
   el.classList.add('ui-count');
   const put = (col, at, ms, delay) => {
@@ -177,7 +186,7 @@ function counter(el, { duration = 700, stagger = 45 } = {}) {
       el.replaceChildren(...nodes);
       shape = nextShape;
       // Re-inserted strips lose their transitions: pin each where it is, new ones at 0, and commit that first.
-      cols.forEach((col, k) => put(col, born.has(k) && !quick ? 10 : col.at, 0, 0));
+      cols.forEach((col, k) => put(col, born.has(k) && !quick && !settle ? 10 : col.at, 0, 0));
       void el.offsetWidth;
     }
     el.setAttribute('aria-label', next);
@@ -185,7 +194,7 @@ function counter(el, { duration = 700, stagger = 45 } = {}) {
     digits.forEach((d, c) => {
       const col = cols[c];
       if (quick) put(col, 10 + d, 0, 0);
-      else if (born.has(c)) put(col, 10 + d, duration, c * stagger);
+      else if (born.has(c)) put(col, 10 + d, settle ? 0 : duration, c * stagger);   // settle: a new column never shows a leading 0
       else if (d !== col.d) {
         const turn = from => up ? from + (d - col.d + 10) % 10 : from - (col.d - d + 10) % 10;
         if (turn(col.at) < 0 || turn(col.at) > 29) { put(col, 10 + col.d, 0, 0); void col.strip.offsetWidth; }
@@ -396,7 +405,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   const careerPay = counter(el.careerPay);
   const brief = {
     eyebrow: roller(el.briefEyebrow), title: roller(el.briefTitle), text: roller(el.briefText, { wrap: true }),
-    cargo: roller(el.factCargo), weight: roller(el.factWeight), dist: counter(el.factDist),
+    cargo: roller(el.factCargo), weight: roller(el.factWeight), dist: counter(el.factDist, { settle: true }),
     par: counter(el.factPar), pay: counter(el.factPay), go: roller(el.goLabel),
   };
 
@@ -558,9 +567,11 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     const highlights = (r.highlights ?? []).filter(h => h.value != null && h.value !== '' && !seen.has(`${h.unit}:${h.value}`) && seen.add(`${h.unit}:${h.value}`));
     el.resHighlights.replaceChildren(...highlights.slice(0, 4).map((h, i) => {
       const li = document.createElement('li');
-      if (h.good) li.dataset.good = '';
+      if (h.good) li.dataset.good = '';   // green is never alone: a check mark and a word say it too
       li.style.setProperty('--i', i);
-      li.append(span('ui-hl-label', h.label), span('ui-hl-value', highlightText(h)));
+      const value = span('ui-hl-value', highlightText(h));
+      if (h.good) value.prepend(Object.assign(span('ui-hl-mark', '✓ '), { title: T.goodMark }));
+      li.append(span('ui-hl-label', localText(h.label)), value);
       return li;
     }));
     resultsMain = r.done ? () => openBoard() : () => begin(r.id);
@@ -585,7 +596,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   // ---------- In-drive HUD ----------
   const hud = {};
-  const objText = roller(el.obj), objDist = counter(el['ui-dist']), battPct = counter(el.battPct);
+  const objText = roller(el.obj), objDist = counter(el['ui-dist'], { settle: true }), battPct = counter(el.battPct);
   const sectionLabel = roller(el['ui-section-label']), sectionValue = counter(el['ui-section-value'], { duration: 500, stagger: 40 });
   const warnText = roller(el['ui-warn-text']), hintText = roller(el['ui-hint-text']);
   // HUD pieces arrive from just above (CSS) and leave the same way before they are hidden.
@@ -657,10 +668,10 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   function handle(e) {
     if (e.type === 'objective') { hud.poll = 0; cue('objective'); }
     else if (e.type === 'section' || e.type === 'reward') {
-      hud.beat = { text: e.text, value: valueText(e.value, e.unit), num: +e.value || 0, tone: e.type, until: hud.t + 3 };
+      hud.beat = { text: localText(e.text), value: valueText(e.value, e.unit), num: +e.value || 0, tone: e.type, until: hud.t + 3 };
       cue(e.type, e);
-    } else if (e.type === 'warning') { hud.eventWarn = { text: e.text, tone: 'warn', until: hud.t + 3 }; cue('warning'); }
-    else if (e.type === 'fail') finish(e.text);
+    } else if (e.type === 'warning') { hud.eventWarn = { text: localText(e.text), tone: 'warn', until: hud.t + 3 }; cue('warning'); }
+    else if (e.type === 'fail') finish(localText(e.text));
     else if (e.type === 'complete') finish(null);
     else if (e.type === 'sim') {
       if (e.id === 'coupled') { hud.beat = { text: e.text || T.coupled, value: '', num: 0, tone: 'reward', until: hud.t + 2.5 }; cue('coupled'); }
@@ -701,8 +712,8 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       const path = hud.route.length ? [[s.x, s.y], ...hud.route] : null;
       hud.man = path && manoeuvre(path); hud.rem = path ? routeLength(path) : null;
       const ahead = hud.man?.d ?? hud.rem ?? o.distanceM;
-      if (o.text !== hud.text) { hud.text = o.text; objText(o.text); hud.detailUntil = hud.t + 6; }
-      const detail = o.detail && hud.t < hud.detailUntil ? o.detail : '';
+      if (o.text !== hud.text) { hud.text = o.text; objText(localText(o.text)); hud.detailUntil = hud.t + 6; }
+      const detail = o.detail && hud.t < hud.detailUntil ? localText(o.detail) : '';
       put(el['ui-detail'], 'text', detail, v => { if (v) el['ui-detail'].textContent = v; });
       data(el['ui-obj'], 'detail', String(!!detail));
       show1(el['ui-dist'], ahead != null);
