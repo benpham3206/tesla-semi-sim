@@ -269,6 +269,9 @@ export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed 
       }
       draw(c, counts, h);
     }
+    show(counts);
+  }
+  function show(counts) {
     for (const name in meshes) {
       const m = meshes[name], n = counts[name] || 0;
       for (const part of [m.paint, m.fixed]) if (part) { part.count = n; part.instanceMatrix.needsUpdate = true; if (part.instanceColor) part.instanceColor.needsUpdate = true; }
@@ -308,7 +311,7 @@ export function createTraffic(scene, MAP, ground, roadClass, { count = 24, seed 
   }
 
   // A new run starts with an empty road: no car left over from the last run's place.
-  function reset() { for (const c of cars.slice()) leave(c); movers.length = 0; }
+  function reset() { for (const c of cars.slice()) leave(c); movers.length = 0; show({}); }
   return { update, reset, movers, get count() { return cars.length; } };
 }
 

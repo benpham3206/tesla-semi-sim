@@ -852,7 +852,7 @@ function render(v, dt) {
     document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', words.cameraIs(view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]));
     const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
   }
-  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);
+  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = tractor.position.y, pace = clamp(sp / 27, 0, 1);
   if (freeLook.id === null || view === 'Top') {   // eases home in about half a second once released
     const kl = view === 'Top' ? 1 : 1 - Math.exp(-dt / 0.18); freeLook.yaw -= freeLook.yaw * kl; freeLook.pitch -= freeLook.pitch * kl;
   }

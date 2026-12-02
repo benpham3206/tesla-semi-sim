@@ -331,9 +331,10 @@
   }
 
   // Grade as [dz/dx, dz/dy], by central differences over 3 m, on the world's own ground when it has one (missions.js
-  // gives the drawn ground), else on elevation().
-  function gradient(world, x, y) {
-    const h = 1.5, z = world.elevation || ((px, py) => elevation(world, px, py));
+  // gives the drawn ground), else on elevation(). ref is the rig's height, so where drivable surfaces overlap the
+  // grade is the one of the surface the rig is on, as index.html draws it.
+  function gradient(world, x, y, ref) {
+    const h = 1.5, z = world.elevation ? (px, py) => world.elevation(px, py, ref) : (px, py) => elevation(world, px, py);
     const gx = (z(x + h, y) - z(x - h, y)) / (2 * h);
     const gy = (z(x, y + h) - z(x, y - h)) / (2 * h);
     // Surveyed roads and pads meet at seams where the blend is steeper than any real road (up to 50% in the
@@ -821,7 +822,8 @@
     s.drive += (driveTarget - s.drive) * kMotor;
     s.regen += (regenTarget - s.regen) * kMotor;
 
-    const [gx, gy] = gradient(world, s.x, s.y);
+    if (world.elevation) s.z = world.elevation(s.x, s.y, s.z);   // undefined at a new state: the surface nearest the ground
+    const [gx, gy] = gradient(world, s.x, s.y, s.z);
     // The tyre-force model takes over with the rear axle's speed, sideways included, so a sliding rig stays dynamic.
     const blend = clamp((Math.hypot(v0, s.vy) - P.kinematicSpeed) / (P.dynamicSpeed - P.kinematicSpeed), 0, 1);
     const env = {
