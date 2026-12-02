@@ -92,9 +92,9 @@ export const T = {
   rotateTitle: 'Rotate your phone', rotateText: 'Semi Sim plays in landscape.', noWebGL: 'This browser cannot start WebGL, which the 3D view needs.',
   creditsMapHead: 'Map and elevation',
   creditsMap: 'Roads, buildings and places © OpenStreetMap contributors, Open Database Licence (ODbL 1.0). Elevation: USGS data (public domain) via Mapzen Terrarium tiles.',
-  creditsSoftwareHead: 'Software', creditsSoftware: 'Three.js © 2010-2025 three.js authors, MIT licence.',
-  creditsSoundHead: 'Sound', creditsSound: 'Recordings from Freesound, trimmed, mixed to mono and normalised. Motor sounds are synthesized.',
-  creditsFile: 'File', creditsAuthor: 'Author', creditsLicence: 'Licence', creditsChanged: "klankbeeld's recordings are CC BY 4.0 and were changed as above.",
+  creditsSoftwareHead: 'Software', creditsSoftware: 'Three.js © 2010-2025 three.js authors, MIT license.',
+  creditsSoundHead: 'Sound', creditsSound: 'Recordings from Freesound, trimmed, mixed to mono and normalized. Motor sounds are synthesized.',
+  creditsFile: 'File', creditsAuthor: 'Author', creditsLicence: 'License', creditsChanged: "klankbeeld's recordings are CC BY 4.0 and were changed as above.",
   creditsInspirationHead: 'Inspiration',
   creditsInspiration: "Zanegler's validation pass video; MotorTrend, TFLEV, Tesla Owners Silicon Valley and Kyle Conner for the cab, the yard and the desert. Reference only: none of their footage or sound ships.",
 };
