@@ -123,6 +123,24 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .hud { position: absolute; top: var(--st); left: var(--sl); right: var(--sr); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px; align-items: start; pointer-events: none; font-variant-numeric: tabular-nums; }
   .ui-pill { background: var(--ui-hud); border-radius: 12px; }
+  /* Stage style: few elements, frosted glass over the scene, one big number. The keyboard layout has five things on
+     screen in chase view (objective, pause, speed, limit, battery) and two in the cab, where the dash screens hold the rest. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root { --ui-hud: rgba(14, 16, 20, .52); }
+    :is(.ui-pill, .tools button) { -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+  }
+  body[data-input="keys"] { --st: max(20px, env(safe-area-inset-top)); --sr: max(24px, env(safe-area-inset-right)); --sb: max(24px, env(safe-area-inset-bottom)); --sl: max(24px, env(safe-area-inset-left)); }
+  body[data-input="keys"] .ui-speed { position: fixed; left: var(--sl); bottom: var(--sb); }
+  body[data-input="keys"] .ui-gauge { min-width: 0; padding: 12px 16px 13px; border-radius: 16px; }
+  body[data-input="keys"] #spd { font-size: 48px; letter-spacing: -0.02em; }
+  body[data-input="keys"] .ui-unit { font-size: 15px; }
+  body[data-input="keys"] :is(#cam, #snd) { display: none; }
+  .tools #pause { border-radius: 50%; }
+  .ui-limit { flex: none; align-self: center; margin-left: 12px; width: 38px; padding: 3px 2px 3px; border: 2px solid #111; border-radius: 4px;
+    background: #f4f4f1; box-shadow: 0 0 0 1.5px #f4f4f1; color: #111; text-align: center; font-family: "Arial Narrow", "Roboto Condensed", sans-serif; }
+  .ui-limit small { display: block; font-size: 7.5px; font-weight: 700; line-height: 1.1; text-transform: uppercase; letter-spacing: .02em; }
+  .ui-limit b { display: block; margin-top: 1px; font-size: 20px; font-weight: 700; line-height: 1; }
+  body[data-input="keys"] .ui-limit { width: 44px; } body[data-input="keys"] .ui-limit b { font-size: 24px; }
   .ui-speed { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .ui-gauge { min-width: 112px; padding: 8px 12px 9px; }
   .ui-gauge-top { display: flex; align-items: baseline; }
@@ -357,7 +375,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <div class="hud" id="hud">
   <div class="ui-speed" id="ui-speed">
     <div class="ui-pill ui-gauge">
-      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span></div>
+      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span>
+        <div class="ui-limit" id="ui-limit" role="img" aria-label="Speed limit" hidden><small>Speed<br>limit</small><b id="ui-limit-value"></b></div></div>
       <div class="ui-gauge-batt" data-t-label="battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span><span class="ui-batt-low" id="battLow" data-t="batteryLow" hidden></span></div>
     </div>
   </div>

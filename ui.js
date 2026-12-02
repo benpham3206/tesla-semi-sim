@@ -310,6 +310,31 @@ function loadRun(Missions, map, known) {
   } catch (e) { quarantine(RUN_KEY, text, e.message); return null; }
 }
 
+// The posted limit where the rig is, as the roadside signs show it: the limit of the nearest road, none on ramps or off-road.
+function speedLimits(map) {
+  const CELL = 200, grid = new Map(), key = (i, j) => i * 100003 + j;
+  for (const road of map?.roads ?? []) {
+    if (!(road.speed > 0) || !(road.pts?.length > 1) || /ramp/i.test(road.name)) continue;   // ramps post advisories, not limits
+    const reach = (road.width || 12) / 2 + 3;
+    for (let k = 1; k < road.pts.length; k++) {
+      const [ax, ay] = road.pts[k - 1], [bx, by] = road.pts[k], seg = { ax, ay, bx, by, reach, speed: road.speed };
+      for (let i = Math.floor((Math.min(ax, bx) - reach) / CELL); i <= Math.floor((Math.max(ax, bx) + reach) / CELL); i++)
+        for (let j = Math.floor((Math.min(ay, by) - reach) / CELL); j <= Math.floor((Math.max(ay, by) + reach) / CELL); j++) {
+          const list = grid.get(key(i, j)); if (list) list.push(seg); else grid.set(key(i, j), [seg]);
+        }
+    }
+  }
+  return (x, y) => {   // the limit of the road whose centreline is nearest, or null off every road
+    let best = Infinity, limit = null;
+    for (const g of grid.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
+      const dx = g.bx - g.ax, dy = g.by - g.ay, t = clamp(((x - g.ax) * dx + (y - g.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const d = Math.hypot(g.ax + dx * t - x, g.ay + dy * t - y);
+      if (d < g.reach && d < best) { best = d; limit = g.speed; }
+    }
+    return limit;
+  };
+}
+
 // The first meaningful turn on the route from the rig: { d, dir } with dir -1 left, 1 right, or null. The one source
 // of "what next" for the objective pill and the cab nav screen.
 function manoeuvre(route) {
@@ -350,14 +375,14 @@ function lookahead(route, x, y, ahead) {
 
 export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   const LIST = Missions.LIST, byId = new Map(LIST.map(m => [m.id, m]));
-  const career = loadCareer(), put = writer();
+  const career = loadCareer(), limitAt = speedLimits(map), put = writer();
   const done = id => !!career.missions[id];
   const unlocked = m => !m.unlockAfter || done(m.unlockAfter);
   const el = Object.fromEntries(['hud', 'spd', 'batt', 'battPct', 'arrow', 'obj', 'pause', 'board', 'missionList', 'careerPay',
     'careerSub', 'brief', 'briefEyebrow', 'briefTitle', 'briefText', 'factCargo', 'factWeight', 'factDist', 'factDistWrap',
     'factPar', 'factPay', 'briefNote', 'go', 'goLabel', 'discard', 'pauseTitle', 'pauseTime', 'resume', 'restart',
     'toCareer', 'results', 'resStatus', 'resTitle', 'resReason', 'resStars', 'resScore', 'resBest', 'resPay',
-    'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-obj', 'ui-dist', 'ui-detail',
+    'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-limit', 'ui-limit-value', 'ui-obj', 'ui-dist', 'ui-detail',
     'ui-progress', 'ui-act', 'ui-section', 'ui-section-label', 'ui-section-value', 'ui-section-bar', 'ui-warn',
     'ui-warn-icon', 'ui-warn-text', 'ui-hint', 'ui-hint-text', 'battLow', 'spdUnit', 'settingsBody'].map(id => [id, $(id)]));
 
@@ -675,6 +700,14 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       battPct(`${whole}%`, whole);
       data(el['ui-speed'], 'battery', whole <= 5 ? 'danger' : whole <= 15 ? 'warn' : '');
       el.battLow.hidden = whole > 15;   // the amber or red also reads as a word
+    }
+
+    // The posted limit beside the speed, as the last sign read: rounded the way signs are, in the driver's units.
+    if ((hud.limitPoll -= dt) <= 0) {
+      hud.limitPoll = 0.25;
+      const limit = limitAt(s.x, s.y);
+      show1(el['ui-limit'], limit !== null);
+      if (limit !== null) put(el['ui-limit-value'], 'text', metric() ? Math.round(limit / KMH / 10) * 10 : Math.round(limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
     }
 
     // The objective, its distance, progress and live section timer, polled at 10 Hz; the route at 2 Hz.
