@@ -847,6 +847,69 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
     });
   }
 
+  // ---- Speed limit signs: MUTCD R2-1, as Nevada posts them (NDOT follows the federal MUTCD) ----
+  // Black on white retroreflective sheeting, on galvanized square posts. Size by road type (MUTCD table 2B-1):
+  // 24 x 30 in on conventional roads, 36 x 48 in on multilane expressways, 48 x 60 in on freeways. The bottom edge
+  // stands 7 ft above the road edge and the face at least 12 ft from the travelled way (MUTCD 2A.18, 2A.19).
+  // A sign stands where each road's limit begins and then every mile, on the right of traffic. Ramps carry
+  // yellow advisory plates, not limits, so they get none.
+  {
+    const IN = 0.0254, MILE = 1609.344, POST = 2.5 * IN, OFFSET = 12 * 0.3048, BOTTOM = 7 * 0.3048, GALV = C('#a3a7aa');
+    const sizes = { freeway: [48, 60], expressway: [36, 48], road: [24, 30] };
+    const kind = rd => rd.r.name === 'I-80' ? 'freeway' : rd.cls.oneWay && rd.r.width >= 7 ? 'expressway' : 'road';
+    const mphOf = r => Math.round(r.speed / 0.44704 / 5) * 5;
+    const signs = [];
+    roads.forEach(rd => {
+      if (rd.cls.ramp || !(rd.r.speed > 0) || rd.n < 40) return;
+      const len = (rd.n - 1) * ROAD_STEP, [wIn, hIn] = sizes[kind(rd)];
+      for (const dir of rd.r.oneway ? [1] : [1, -1]) {
+        for (let at = 40; at < len - 60; at += MILE) {
+          // Walk on a few steps if the spot is on another road or apron, or against a building.
+          for (let tries = 0, d = at; tries < 6 && d < len - 20; tries++, d += 15) {
+            const k = Math.round((dir > 0 ? d : len - d) / ROAD_STEP), k2 = clamp(k + dir, 0, rd.n - 1);
+            const tx = rd.x[k2] - rd.x[k], ty = rd.y[k2] - rd.y[k], tl = Math.hypot(tx, ty) || 1;
+            const side = -dir, off = rd.half + OFFSET;   // right of travel: against the left normal going forward
+            const x = rd.x[k] + rd.nx[k] * side * off, y = rd.y[k] + rd.ny[k] * side * off, g = sample(x, y);
+            if (g.surf === g.surf || g.clear < 1.5) continue;
+            signs.push({ x, y, heading: Math.atan2(-ty, -tx), ground: GROUND.ground(x, y), edge: rd.z[k] + rd.cls.bias,
+              w: wIn * IN, h: hIn * IN, mph: mphOf(rd.r) });
+            break;
+          }
+        }
+      }
+    });
+
+    // One atlas: a face per limit, drawn to the R2-1 layout (border, SPEED, LIMIT, the number) at 8 px per inch.
+    const limits = [...new Set(signs.map(sg => sg.mph))].sort((a, b) => a - b), PX = 8, CW = 48 * PX, CH = 60 * PX;
+    const atlas = document.createElement('canvas'); atlas.width = CW * Math.max(1, limits.length); atlas.height = CH;
+    const cx = atlas.getContext('2d'), FONT = '"Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif';
+    limits.forEach((mph, i) => {
+      const x0 = i * CW, u = CW / 24;   // drawn on a 24-unit-wide grid so every size shares one layout
+      cx.fillStyle = '#f4f4f0'; cx.fillRect(x0, 0, CW, CH);
+      cx.strokeStyle = '#111'; cx.lineWidth = 0.625 * u; cx.beginPath(); cx.roundRect(x0 + 0.6 * u, 0.6 * u, CW - 1.2 * u, CH - 1.2 * u, 1.5 * u); cx.stroke();
+      cx.fillStyle = '#111'; cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
+      cx.font = `700 ${4.6 * u}px ${FONT}`; cx.fillText('SPEED', x0 + CW / 2, 7.2 * u); cx.fillText('LIMIT', x0 + CW / 2, 13 * u);
+      cx.font = `700 ${13.5 * u}px ${FONT}`; cx.fillText(String(mph), x0 + CW / 2, 26.6 * u);
+    });
+    const faceMat = new T.MeshStandardMaterial({ map: texture(atlas), roughness: 0.38, metalness: 0 });
+    faceMat.map.wrapS = faceMat.map.wrapT = T.ClampToEdgeWrapping;
+    const faces = new Batch(), white = C('#ffffff');
+    for (const sg of signs) {
+      const fx = Math.cos(sg.heading), fy = Math.sin(sg.heading), lx = -fy, ly = fx, bottom = sg.edge + BOTTOM, top = bottom + sg.h;
+      const posts = sg.w > 0.8 ? [-sg.w * 0.3, sg.w * 0.3] : [0];
+      for (const o of posts) structures.box(sg.x + lx * o - fx * 0.05, sg.y + ly * o - fy * 0.05, sg.ground - 0.4, POST, POST, top - 0.05 - sg.ground + 0.4, sg.heading, GALV);
+      structures.box(sg.x, sg.y, bottom, 0.004, sg.w, sg.h, sg.heading, GALV);   // the aluminium blank
+      const i = limits.indexOf(sg.mph), u0 = i / limits.length, u1 = (i + 1) / limits.length, b = faces.size;
+      const px = sg.x + fx * 0.003, py = sg.y + fy * 0.003, hw = sg.w / 2;
+      // a reader facing the sign has +l on their left
+      faces.v(px + lx * hw, bottom, py + ly * hw, white, u0, 0); faces.v(px - lx * hw, bottom, py - ly * hw, white, u1, 0);
+      faces.v(px - lx * hw, top, py - ly * hw, white, u1, 1); faces.v(px + lx * hw, top, py + ly * hw, white, u0, 1);
+      pushTri(faces.idx, faces.pos, b, b + 1, b + 2, fx, 0, fy); pushTri(faces.idx, faces.pos, b, b + 2, b + 3, fx, 0, fy);
+    }
+    const fm = faces.build(faceMat);
+    if (fm) { fm.castShadow = false; scene.add(fm); }
+  }
+
   const shadeMesh = mesh(shade.pos, shade.idx, shadeMat, { uv: shade.uv });
   shadeMesh.renderOrder = -1;   // before other transparent surfaces, right over the ground
   for (const m of [structures.build(propMat), glass.build(MATERIALS.glass), paint.build(MATERIALS.paint), marks.build(markMat),

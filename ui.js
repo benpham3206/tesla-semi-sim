@@ -56,7 +56,7 @@ export const T = {
   paused: 'Paused', results: 'Results', restart: 'Restart', delivered: 'Delivered', failed: 'Mission failed',
   failedDefault: 'The run ended before the delivery.', retry: 'Retry', nextMission: 'Next mission', score: 'Score', newBest: 'New best',
   // Drive HUD
-  speedLimit: 'Speed limit', battery: 'Battery', batteryLow: 'Low', batteryWarn: pct => `Battery ${pct}% · find a charger`,
+  battery: 'Battery', batteryLow: 'Low', batteryWarn: pct => `Battery ${pct}% · find a charger`,
   coupled: 'Coupled', dropped: 'Trailer dropped', jackknife: 'Jackknife · straighten the steering', collision: 'Collision',
   elapsed: 'Elapsed', parLabel: (label, par) => `${label} · par ${par}`, nearPar: 'near par', overPar: 'over par',
   rollover: 'Rollover risk · slow down', swing: 'Trailer swinging out · ease off', couple: 'Couple', uncouple: 'Uncouple',
@@ -310,32 +310,6 @@ function loadRun(Missions, map, known) {
   } catch (e) { quarantine(RUN_KEY, text, e.message); return null; }
 }
 
-// Road speed limits from the map, for the speeding cue. A coarse grid keeps each lookup to the few segments nearby,
-// so it costs the same on the compressed map and on a real-scale one.
-function speedLimits(map) {
-  const CELL = 200, grid = new Map(), key = (i, j) => i * 100003 + j;
-  for (const road of map?.roads ?? []) {
-    if (!(road.speed > 0) || !(road.pts?.length > 1)) continue;
-    const reach = (road.width || 12) / 2 + 3;
-    for (let k = 1; k < road.pts.length; k++) {
-      const [ax, ay] = road.pts[k - 1], [bx, by] = road.pts[k], seg = { ax, ay, bx, by, reach, speed: road.speed };
-      for (let i = Math.floor((Math.min(ax, bx) - reach) / CELL); i <= Math.floor((Math.max(ax, bx) + reach) / CELL); i++)
-        for (let j = Math.floor((Math.min(ay, by) - reach) / CELL); j <= Math.floor((Math.max(ay, by) + reach) / CELL); j++) {
-          const list = grid.get(key(i, j)); if (list) list.push(seg); else grid.set(key(i, j), [seg]);
-        }
-    }
-  }
-  return (x, y) => {   // the limit of the road whose centreline is nearest, or null off every road
-    let best = Infinity, limit = null;
-    for (const g of grid.get(key(Math.floor(x / CELL), Math.floor(y / CELL))) ?? []) {
-      const dx = g.bx - g.ax, dy = g.by - g.ay, t = clamp(((x - g.ax) * dx + (y - g.ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-      const d = Math.hypot(g.ax + dx * t - x, g.ay + dy * t - y);
-      if (d < g.reach && d < best) { best = d; limit = g.speed; }
-    }
-    return limit;
-  };
-}
-
 // The first meaningful turn on the route from the rig: { d, dir } with dir -1 left, 1 right, or null. The one source
 // of "what next" for the objective pill and the cab nav screen.
 function manoeuvre(route) {
@@ -376,14 +350,14 @@ function lookahead(route, x, y, ahead) {
 
 export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   const LIST = Missions.LIST, byId = new Map(LIST.map(m => [m.id, m]));
-  const career = loadCareer(), limitAt = speedLimits(map), put = writer();
+  const career = loadCareer(), put = writer();
   const done = id => !!career.missions[id];
   const unlocked = m => !m.unlockAfter || done(m.unlockAfter);
   const el = Object.fromEntries(['hud', 'spd', 'batt', 'battPct', 'arrow', 'obj', 'pause', 'board', 'missionList', 'careerPay',
     'careerSub', 'brief', 'briefEyebrow', 'briefTitle', 'briefText', 'factCargo', 'factWeight', 'factDist', 'factDistWrap',
     'factPar', 'factPay', 'briefNote', 'go', 'goLabel', 'discard', 'pauseTitle', 'pauseTime', 'resume', 'restart',
     'toCareer', 'results', 'resStatus', 'resTitle', 'resReason', 'resStars', 'resScore', 'resBest', 'resPay',
-    'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-limit', 'ui-limit-value', 'ui-obj', 'ui-dist', 'ui-detail',
+    'resHighlights', 'resMain', 'resAlt', 'ui-speed', 'ui-obj', 'ui-dist', 'ui-detail',
     'ui-progress', 'ui-act', 'ui-section', 'ui-section-label', 'ui-section-value', 'ui-section-bar', 'ui-warn',
     'ui-warn-icon', 'ui-warn-text', 'ui-hint', 'ui-hint-text', 'battLow', 'spdUnit', 'settingsBody'].map(id => [id, $(id)]));
 
@@ -613,10 +587,10 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   function resetHud() {
     Object.assign(hud, {
       t: 0, poll: 0, routePoll: 0, limitPoll: 0, route: [], target: null, aim: null, text: null, detailUntil: 0,
-      timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0, overFor: 0,
-      limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
+      timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0,
+      stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
     });
-    for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act', 'ui-hint']) show1(el[id], false);
+    for (const id of ['ui-section', 'ui-warn', 'ui-act', 'ui-hint']) show1(el[id], false);
     data(el['ui-obj'], 'detail', 'false');
     data(el.hud, 'progress', 'false');
   }
@@ -759,13 +733,6 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     show1(el['ui-hint'], !!tip);
     if (tip) hintText(tip);
 
-    // Speeding: the posted limit appears beside the speed only while the rig is over it.
-    if ((hud.limitPoll -= dt) <= 0) { hud.limitPoll = 0.25; hud.limit = limitAt(s.x, s.y); }
-    hud.overFor = hud.limit && speed > hud.limit + 3 * MPH ? hud.overFor + dt : 0;
-    const speeding = hud.overFor > 1.5;
-    show1(el['ui-limit'], speeding);
-    data(el['ui-speed'], 'speeding', String(speeding));
-    if (speeding) put(el['ui-limit-value'], 'text', metric() ? Math.round(hud.limit / KMH / 10) * 10 : Math.round(hud.limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
 
     // Couple or uncouple, offered once the rig has stood still for a moment.
     hud.stoppedFor = speed < 0.2 ? hud.stoppedFor + dt : 0;

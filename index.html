@@ -130,7 +130,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-unit { margin-left: 4px; font-size: 12px; color: var(--ui-ink3); }
   .gear { margin-left: auto; padding-left: 12px; font-size: 15px; font-weight: 700; }
   .gear.r { color: var(--ui-red-text); }
-  .ui-speed[data-speeding="true"] #spd { color: var(--ui-amber); }
   .ui-gauge-batt { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ui-ink2); }
   .ui-batt-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); overflow: hidden; }
   #batt { position: absolute; inset: 0; background: var(--ui-ink2); transform-origin: left; }
@@ -138,10 +137,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-speed[data-battery="warn"] #batt { background: var(--ui-amber); }
   .ui-speed[data-battery="danger"] :is(#battPct, .ui-batt-low) { color: var(--ui-red-text); }
   .ui-speed[data-battery="danger"] #batt { background: var(--red); }
-  .ui-limit { width: 50px; padding: 5px 4px 4px; border-radius: 6px; background: #fff; color: #111; text-align: center;
-    box-shadow: inset 0 0 0 2px #111, 0 0 0 1.5px #fff; animation: ui-drop .3s var(--arrive) both; }
-  .ui-limit small { display: block; font-size: 9px; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
-  .ui-limit b { display: block; font-size: 22px; font-weight: 700; line-height: 1.05; }
   .ui-center { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
     max-width: calc(100vw - var(--sl) - var(--sr) - 2 * 160px); }
   .ui-obj { position: relative; max-width: 100%; overflow: hidden; }
@@ -365,7 +360,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
       <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span></div>
       <div class="ui-gauge-batt" data-t-label="battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span><span class="ui-batt-low" id="battLow" data-t="batteryLow" hidden></span></div>
     </div>
-    <div class="ui-limit" id="ui-limit" hidden><small data-t="speedLimit"></small><b id="ui-limit-value">35</b></div>
   </div>
   <div class="ui-center">
     <div class="ui-pill ui-obj" id="ui-obj" role="status">
