@@ -7,8 +7,9 @@
 // buildings, rail, aprons, roads), so the last and most important one wins where they meet.
 //
 // The ground is drawn as triangles on a GRID-metre mesh, so ground() reads the same triangles, not the smooth
-// grading between their corners. riverZ and railZ are the graded levels along MAP.river and MAP.railway. Any corner within one triangle of a drivable surface is held under it, so no
-// triangle that spans a road or apron can rise through it.
+// grading between their corners. Any corner within one triangle of a drivable surface is held under the nearest
+// one, so no triangle that spans a road or apron can rise through it. riverZ and railZ are the graded levels along
+// MAP.river and MAP.railway.
 (function (root) {
   'use strict';
 
@@ -87,7 +88,7 @@
     const G = { h: 0, surf: 0, clear: 0, river: 0 };
     function sample(x, y) {
       const raw = MAP.heightAt(x, y);
-      let h = raw, surf = NaN, best = Infinity, clear = Infinity, river = Infinity, under = Infinity;
+      let h = raw, surf = NaN, best = Infinity, clear = Infinity, river = Infinity, nearD = Infinity, nearZ = 0;
       const list = cells.get(cellKey(x, y));
       if (list) for (let n = 0; n < list.length; n++) {
         const c = list[n];
@@ -101,11 +102,11 @@
         if (c.lift === c.lift) {
           // Where drivable surfaces overlap (junctions, an overpass), the one nearest the natural ground is the one here.
           if (d <= c.edge && Math.abs(z - raw) < best) { best = Math.abs(z - raw); surf = z + c.lift; }
-          if (d <= c.edge + SHOULDER + REACH) under = Math.min(under, z + c.sink);
+          if (d - c.edge < nearD) { nearD = d - c.edge; nearZ = z + c.sink; }
         }
         if (d < c.flat + c.blend) h += (z + c.sink - h) * (d <= c.flat ? 1 : 1 - smoothstep(c.flat, c.flat + c.blend, d));
       }
-      G.h = Math.min(h, under); G.surf = surf; G.clear = clear; G.river = river;
+      G.h = nearD <= SHOULDER + REACH ? Math.min(h, nearZ) : h; G.surf = surf; G.clear = clear; G.river = river;
       return G;
     }
 

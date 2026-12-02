@@ -497,6 +497,7 @@ import { createUI, T as words, settings, fmt } from './ui.js';
 import { buildWorld } from './world.js';
 import { buildCab } from './cab.js';
 import { createAudio } from './audio.js';
+import { createTraffic } from './traffic.js';
 const { PARAMS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
@@ -686,6 +687,9 @@ const MAP = globalThis.GameMap, SPAWN = MAP.slots.find(sl => sl.id === 'validati
 const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow }, MAP, [SPAWN.x, SPAWN.y]);
 cam.far = world.far;
 Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
+// Traffic on the public roads. Its outlines join the missions' collision world, so the rig can hit them.
+const traffic = createTraffic(scene, MAP, world, Ground.roadClass, { count: touchFirst ? 14 : 24 });
+Missions.world(MAP).movers = traffic.movers;
 // ---- End world wiring ----
 
 function resize() {   // keeps the pixel ratio adaptive resolution settled on, rather than snapping back to the cap
@@ -942,6 +946,8 @@ function frame(now) {
   hud();
   ui.frame(running && !portrait.matches ? dt : 0, upAng);
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
+  traffic.update(running && !portrait.matches ? dt : 0,
+    { x: s.x, y: s.y, th: s.th, v: s.v, shapes: s.coupled ? [Sim.tractorShape(s, false), Sim.trailerShape(s)] : [Sim.tractorShape(s, false)] });
   world.update(cam.position);   // streams map chunks around the camera
   audio.update(s, input, lastView, camAudio);
   adaptResolution(dt);

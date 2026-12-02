@@ -400,6 +400,8 @@
         if (overlap(poly, box.poly)) return true;
       }
     }
+    // Moving traffic: convex outlines the browser refreshes every frame. Node runs have none.
+    for (const m of world.movers || []) if (overlap(poly, m)) return true;
     return false;
   }
 
