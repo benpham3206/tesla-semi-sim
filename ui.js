@@ -47,7 +47,7 @@ export const T = {
   // Board and brief
   career: 'Career', missions: 'Missions', credits: 'Credits', settings: 'Settings', close: 'Close',
   careerSub: (deliveries, stars, of) => `${count(deliveries, 'delivery', 'deliveries')} · ${stars} of ${of} stars`,
-  tipKeys: 'WASD or arrows to drive, R gear, C camera, P pause, M sound', tipHome: 'Add to Home Screen to play fullscreen',
+  tipKeys: 'WASD or arrows to drive, R gear, C camera, P pause, M sound, F fullscreen', tipHome: 'Add to Home Screen to play fullscreen',
   inProgress: 'In progress', fresh: 'New', inProgressAt: time => `In progress · ${time}`, missionN: n => `Mission ${n}`,
   cargo: 'Cargo', distance: 'Distance', par: 'Par', pay: 'Pay', noCargo: 'None', bobtail: 'Bobtail',
   unlockAfter: title => `Deliver ${title} to unlock`, endsRun: title => `Starting ends your run of ${title}`,
@@ -56,7 +56,7 @@ export const T = {
   paused: 'Paused', results: 'Results', restart: 'Restart', delivered: 'Delivered', failed: 'Mission failed',
   failedDefault: 'The run ended before the delivery.', retry: 'Retry', nextMission: 'Next mission', score: 'Score', newBest: 'New best',
   // Drive HUD
-  speedLimit: 'Speed limit', battery: 'Battery', batteryLow: 'Low', batteryWarn: pct => `Battery ${pct}% · find a charger`,
+  battery: 'Battery', batteryLow: 'Low', batteryWarn: pct => `Battery ${pct}% · find a charger`,
   coupled: 'Coupled', dropped: 'Trailer dropped', jackknife: 'Jackknife · straighten the steering', collision: 'Collision',
   elapsed: 'Elapsed', parLabel: (label, par) => `${label} · par ${par}`, nearPar: 'near par', overPar: 'over par',
   rollover: 'Rollover risk · slow down', swing: 'Trailer swinging out · ease off', couple: 'Couple', uncouple: 'Uncouple',
@@ -83,15 +83,18 @@ export const T = {
   },
   units: { mph: 'mph', kmh: 'km/h', ft: 'ft', mi: 'mi', m: 'm', km: 'km', lb: 'lb', kg: 'kg', 'kWh/mi': 'kWh/mi', 'kWh/km': 'kWh/km' },
   // Cab screens (cab.js) and sound toasts (audio.js)
-  cab: { brake: 'BRAKE', regen: 'REGEN', power: 'POWER', continue: 'Continue', noRoute: 'No route', toGo: d => `${d} to go` },
+  cab: { continue: 'Continue', noRoute: 'No route', toGo: d => `${d} to go`, supply: 'Supply', latch: 'Latch', locked: 'Locked', unlatched: 'Unlatched',
+    lightTest: 'Light Test', brakeTest: 'Brake Test', slide: 'Slide', hillHold: 'Hill Hold', active: 'Active', inactive: 'Inactive',
+    suspension: 'Suspension', standard: 'Standard', slipStart: 'Slip Start', disabled: 'Disabled', off: 'Off', tires: 'Tires', axles: 'Axles',
+    steer: 'Steer', frontDrive: 'Front Drive', rearDrive: 'Rear Drive', trailer: 'Trailer', ago: m => m < 1 ? 'just now' : `${m} min ago`, speedLimit: 'Speed limit', profile: 'Profile' },
   soundOn: 'Sound on', soundOff: 'Sound off', soundUnavailable: 'Sound unavailable', goodMark: 'Good',
   // Other screens
   rotateTitle: 'Rotate your phone', rotateText: 'Semi Sim plays in landscape.', noWebGL: 'This browser cannot start WebGL, which the 3D view needs.',
   creditsMapHead: 'Map and elevation',
   creditsMap: 'Roads, buildings and places © OpenStreetMap contributors, Open Database Licence (ODbL 1.0). Elevation: USGS data (public domain) via Mapzen Terrarium tiles.',
-  creditsSoftwareHead: 'Software', creditsSoftware: 'Three.js © 2010-2025 three.js authors, MIT licence.',
-  creditsSoundHead: 'Sound', creditsSound: 'Recordings from Freesound, trimmed, mixed to mono and normalised. Motor sounds are synthesized.',
-  creditsFile: 'File', creditsAuthor: 'Author', creditsLicence: 'Licence', creditsChanged: "klankbeeld's recordings are CC BY 4.0 and were changed as above.",
+  creditsSoftwareHead: 'Software', creditsSoftware: 'Three.js © 2010-2025 three.js authors, MIT license.',
+  creditsSoundHead: 'Sound', creditsSound: 'Recordings from Freesound, trimmed, mixed to mono and normalized. Motor sounds are synthesized.',
+  creditsFile: 'File', creditsAuthor: 'Author', creditsLicence: 'License', creditsChanged: "klankbeeld's recordings are CC BY 4.0 and were changed as above.",
   creditsInspirationHead: 'Inspiration',
   creditsInspiration: "Zanegler's validation pass video; MotorTrend, TFLEV, Tesla Owners Silicon Valley and Kyle Conner for the cab, the yard and the desert. Reference only: none of their footage or sound ships.",
 };
@@ -146,7 +149,7 @@ function valueText(value, unit) {
 }
 
 // What the cab screens read: speed and distances in the player's units, from the same code as the HUD.
-export const fmt = { speed: mps => Math.round(speedIn(Math.abs(mps))), speedUnit: () => T.units[settings.units], distance };
+export const fmt = { speed: mps => Math.round(speedIn(Math.abs(mps))), speedUnit: () => T.units[settings.units], distance, metric };
 
 // ---------- Motion: numbers roll by digit, words roll in place (Stageshow Count and Roll) ----------
 // Each digit column is a window over a strip of three decades, so a digit passing 9 rolls on into 0. Columns are keyed
@@ -310,12 +313,11 @@ function loadRun(Missions, map, known) {
   } catch (e) { quarantine(RUN_KEY, text, e.message); return null; }
 }
 
-// Road speed limits from the map, for the speeding cue. A coarse grid keeps each lookup to the few segments nearby,
-// so it costs the same on the compressed map and on a real-scale one.
+// The posted limit where the rig is, as the roadside signs show it: the limit of the nearest road, none on ramps or off-road.
 function speedLimits(map) {
   const CELL = 200, grid = new Map(), key = (i, j) => i * 100003 + j;
   for (const road of map?.roads ?? []) {
-    if (!(road.speed > 0) || !(road.pts?.length > 1)) continue;
+    if (!(road.speed > 0) || !(road.pts?.length > 1) || /ramp/i.test(road.name)) continue;   // ramps post advisories, not limits
     const reach = (road.width || 12) / 2 + 3;
     for (let k = 1; k < road.pts.length; k++) {
       const [ax, ay] = road.pts[k - 1], [bx, by] = road.pts[k], seg = { ax, ay, bx, by, reach, speed: road.speed };
@@ -612,11 +614,11 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   function resetHud() {
     Object.assign(hud, {
-      t: 0, poll: 0, routePoll: 0, limitPoll: 0, route: [], target: null, aim: null, text: null, detailUntil: 0,
-      timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0, overFor: 0,
-      limit: null, stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
+      t: 0, poll: 0, routePoll: 0, limitPoll: 0, limit: null, route: [], target: null, aim: null, text: null, detailUntil: 0,
+      timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0,
+      stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
     });
-    for (const id of ['ui-section', 'ui-warn', 'ui-limit', 'ui-act', 'ui-hint']) show1(el[id], false);
+    for (const id of ['ui-section', 'ui-warn', 'ui-act', 'ui-hint']) show1(el[id], false);
     data(el['ui-obj'], 'detail', 'false');
     data(el.hud, 'progress', 'false');
   }
@@ -703,6 +705,15 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
       el.battLow.hidden = whole > 15;   // the amber or red also reads as a word
     }
 
+    // The posted limit beside the speed, as the last sign read: rounded the way signs are, in the driver's units.
+    if ((hud.limitPoll -= dt) <= 0) {
+      hud.limitPoll = 0.25;
+      const limit = limitAt(s.x, s.y);
+      hud.limit = limit === null ? null : metric() ? Math.round(limit / KMH / 10) * 10 : Math.round(limit / MPH / 5) * 5;
+      show1(el['ui-limit'], limit !== null);
+      if (limit !== null) put(el['ui-limit-value'], 'text', hud.limit, v => { el['ui-limit-value'].textContent = v; });
+    }
+
     // The objective, its distance, progress and live section timer, polled at 10 Hz; the route at 2 Hz.
     if ((hud.routePoll -= dt) <= 0) { hud.routePoll = 0.5; hud.route = Missions.route(run) ?? []; }
     if ((hud.poll -= dt) <= 0) {
@@ -759,13 +770,6 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     show1(el['ui-hint'], !!tip);
     if (tip) hintText(tip);
 
-    // Speeding: the posted limit appears beside the speed only while the rig is over it.
-    if ((hud.limitPoll -= dt) <= 0) { hud.limitPoll = 0.25; hud.limit = limitAt(s.x, s.y); }
-    hud.overFor = hud.limit && speed > hud.limit + 3 * MPH ? hud.overFor + dt : 0;
-    const speeding = hud.overFor > 1.5;
-    show1(el['ui-limit'], speeding);
-    data(el['ui-speed'], 'speeding', String(speeding));
-    if (speeding) put(el['ui-limit-value'], 'text', metric() ? Math.round(hud.limit / KMH / 10) * 10 : Math.round(hud.limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
 
     // Couple or uncouple, offered once the rig has stood still for a moment.
     hud.stoppedFor = speed < 0.2 ? hud.stoppedFor + dt : 0;
@@ -832,7 +836,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   return {
     step, frame, primary, pause, hitch, learn,
     target: () => screen === 'drive' ? hud.target : null,
-    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem } : null,
+    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem, limit: hud.limit } : null,
     fatal(message) { brief.text(message); el.go.hidden = true; el.briefNote.hidden = true; },
     get screen() { return screen; },
   };

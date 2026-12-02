@@ -41,6 +41,8 @@ The Vercel project is `tesla-semi-sim`. `vercel.json` runs `scripts/project/buil
 | R | Toggle between drive and reverse. |
 | C | Cycle the Chase, Cab and Top cameras. Reverse always uses the top-down docking view. |
 | M | Toggle sound. |
+| P or Esc | Pause. Switching to another window also pauses. |
+| F | Toggle fullscreen. |
 
 ## Verify
 

@@ -82,7 +82,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .toast.show { opacity: 1; }
   body:not(.playing) :is(.hud, .controls, .toast) { visibility: hidden; }
   #rotate { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: #0b0d10; text-align: center; }
-  @media (orientation: portrait) { #rotate { display: flex; } }
+  @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }   /* a tall desktop window is not a phone */
+  body[data-input="keys"] .controls { display: none; }   /* no touch screen: nothing to press */
 
   /* ===== Career UI (ui.js): HUD, board and brief, pause, results. Stageshow rules: one focal object per screen,
      solid surfaces that read over desert glare, one neutral family plus Tesla red for the primary action. ===== */
@@ -122,6 +123,24 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .hud { position: absolute; top: var(--st); left: var(--sl); right: var(--sr); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     gap: 8px; align-items: start; pointer-events: none; font-variant-numeric: tabular-nums; }
   .ui-pill { background: var(--ui-hud); border-radius: 12px; }
+  /* Stage style: few elements, frosted glass over the scene, one big number. The keyboard layout has five things on
+     screen in chase view (objective, pause, speed, limit, battery) and two in the cab, where the dash screens hold the rest. */
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    :root { --ui-hud: rgba(14, 16, 20, .52); }
+    :is(.ui-pill, .tools button) { -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+  }
+  body[data-input="keys"] { --st: max(20px, env(safe-area-inset-top)); --sr: max(24px, env(safe-area-inset-right)); --sb: max(24px, env(safe-area-inset-bottom)); --sl: max(24px, env(safe-area-inset-left)); }
+  body[data-input="keys"] .ui-speed { position: fixed; left: var(--sl); bottom: var(--sb); }
+  body[data-input="keys"] .ui-gauge { min-width: 0; padding: 12px 16px 13px; border-radius: 16px; }
+  body[data-input="keys"] #spd { font-size: 48px; letter-spacing: -0.02em; }
+  body[data-input="keys"] .ui-unit { font-size: 15px; }
+  body[data-input="keys"] :is(#cam, #snd) { display: none; }
+  .tools #pause { border-radius: 50%; }
+  .ui-limit { flex: none; align-self: center; margin-left: 12px; width: 38px; padding: 3px 2px 3px; border: 2px solid #111; border-radius: 4px;
+    background: #f4f4f1; box-shadow: 0 0 0 1.5px #f4f4f1; color: #111; text-align: center; font-family: "Arial Narrow", "Roboto Condensed", sans-serif; }
+  .ui-limit small { display: block; font-size: 7.5px; font-weight: 700; line-height: 1.1; text-transform: uppercase; letter-spacing: .02em; }
+  .ui-limit b { display: block; margin-top: 1px; font-size: 20px; font-weight: 700; line-height: 1; }
+  body[data-input="keys"] .ui-limit { width: 44px; } body[data-input="keys"] .ui-limit b { font-size: 24px; }
   .ui-speed { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
   .ui-gauge { min-width: 112px; padding: 8px 12px 9px; }
   .ui-gauge-top { display: flex; align-items: baseline; }
@@ -129,7 +148,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-unit { margin-left: 4px; font-size: 12px; color: var(--ui-ink3); }
   .gear { margin-left: auto; padding-left: 12px; font-size: 15px; font-weight: 700; }
   .gear.r { color: var(--ui-red-text); }
-  .ui-speed[data-speeding="true"] #spd { color: var(--ui-amber); }
   .ui-gauge-batt { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 12px; color: var(--ui-ink2); }
   .ui-batt-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); overflow: hidden; }
   #batt { position: absolute; inset: 0; background: var(--ui-ink2); transform-origin: left; }
@@ -137,10 +155,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .ui-speed[data-battery="warn"] #batt { background: var(--ui-amber); }
   .ui-speed[data-battery="danger"] :is(#battPct, .ui-batt-low) { color: var(--ui-red-text); }
   .ui-speed[data-battery="danger"] #batt { background: var(--red); }
-  .ui-limit { width: 50px; padding: 5px 4px 4px; border-radius: 6px; background: #fff; color: #111; text-align: center;
-    box-shadow: inset 0 0 0 2px #111, 0 0 0 1.5px #fff; animation: ui-drop .3s var(--arrive) both; }
-  .ui-limit small { display: block; font-size: 9px; font-weight: 700; line-height: 1.1; text-transform: uppercase; }
-  .ui-limit b { display: block; font-size: 22px; font-weight: 700; line-height: 1.05; }
   .ui-center { grid-column: 2; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
     max-width: calc(100vw - var(--sl) - var(--sr) - 2 * 160px); }
   .ui-obj { position: relative; max-width: 100%; overflow: hidden; }
@@ -361,10 +375,10 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <div class="hud" id="hud">
   <div class="ui-speed" id="ui-speed">
     <div class="ui-pill ui-gauge">
-      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span></div>
+      <div class="ui-gauge-top"><b id="spd">0</b><span class="ui-unit" id="spdUnit">mph</span><span class="gear" id="gearLabel">D</span>
+        <div class="ui-limit" id="ui-limit" role="img" aria-label="Speed limit" hidden><small>Speed<br>limit</small><b id="ui-limit-value"></b></div></div>
       <div class="ui-gauge-batt" data-t-label="battery"><i class="ui-batt-track"><b id="batt"></b></i><span id="battPct">100%</span><span class="ui-batt-low" id="battLow" data-t="batteryLow" hidden></span></div>
     </div>
-    <div class="ui-limit" id="ui-limit" hidden><small data-t="speedLimit"></small><b id="ui-limit-value">35</b></div>
   </div>
   <div class="ui-center">
     <div class="ui-pill ui-obj" id="ui-obj" role="status">
@@ -493,6 +507,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title" data-t="rotateTitle"></h2><p class="ui-sheet-text" data-t="rotateText"></p></div></div>
 
 <script src="map.js"></script>
+<script src="ground.js"></script>
 <script src="sim.js"></script>
 <script src="missions.js"></script>
 <script type="module">
@@ -501,6 +516,7 @@ import { createUI, T as words, settings, fmt } from './ui.js';
 import { buildWorld } from './world.js';
 import { buildCab } from './cab.js';
 import { createAudio } from './audio.js';
+import { createTraffic } from './traffic.js';
 const { PARAMS, MPH } = Sim;
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
@@ -511,7 +527,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // ---------- State ----------
 let s = null, prev = null, running = false, camMode = 1, goal = [0, 0];
 const CAMS = ['Chase', 'Cab', 'Top'];
-const portrait = matchMedia('(orientation: portrait)');
+const portrait = matchMedia('(orientation: portrait) and (pointer: coarse)');   // only a phone or tablet held upright pauses
 const fullMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 const snap = st => ({ x: st.x, y: st.y, th: st.th, psi: st.psi, kx: st.kx, ky: st.ky, kpsi: st.kpsi, coupled: st.coupled });
 
@@ -568,10 +584,12 @@ addEventListener('keydown', e => {
   else if (k === 'enter' && !running) ui.primary();
   else if (k === 'escape' || k === 'p') ui.pause();
   else if (k === 'u') ui.hitch();
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
   else { keys.add(k); tapped.add(k); }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', resetInput);
+// Leaving the window lets go of every key, so the rig would roll on unattended: pause the drive instead.
+addEventListener('blur', () => { resetInput(); if (ui?.screen === 'drive') ui.pause(); });
 portrait.addEventListener('change', () => { resetInput(); if (portrait.matches) audio.quiet(); else audio.resume(); });
 
 // Feel: tuned against the cohesion baseline's key ramp, stick dead zone and eased FOV; sim.js owns the vehicle.
@@ -636,7 +654,7 @@ const uiHooks = {
   Missions, Sim, map: GameMap,
   drive(run, fresh) {
     s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
-    if (fresh) camMode = CAMS.indexOf(settings.camera);
+    if (fresh) { camMode = CAMS.indexOf(settings.camera); traffic.reset(); }
     running = true; document.body.classList.add('playing'); audio.unlock();
     if (matchMedia('(pointer: coarse)').matches) document.documentElement.requestFullscreen?.()?.then(() => screen.orientation.lock?.('landscape')).catch(() => {});
   },
@@ -666,6 +684,10 @@ const P = PARAMS;
 // a desktop's. min is the floor adaptive resolution may shed to.
 // ceiling: a desktop window moved to a screen with another devicePixelRatio keeps the first screen's cap.
 const touchFirst = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches;
+// The steer pad, pedals and gear button show on a device with a touch screen, and appear on the first touch anywhere
+// else. A Mac never shows them; its keys drive.
+document.body.dataset.input = touchFirst || navigator.maxTouchPoints > 0 ? 'touch' : 'keys';
+addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') document.body.dataset.input = 'touch'; }, true);
 const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
   : Math.min(screen.width, screen.height) < 600 ? { max: 1.35, min: 0.7, shadow: 1024 } : { max: 1.25, min: 0.7, shadow: 1024 };
 let renderer;
@@ -684,6 +706,9 @@ const MAP = globalThis.GameMap, SPAWN = MAP.slots.find(sl => sl.id === 'validati
 const world = buildWorld(scene, renderer, { touch: touchFirst, shadow: TIER.shadow }, MAP, [SPAWN.x, SPAWN.y]);
 cam.far = world.far;
 Object.defineProperty(window, 'world', { get: () => world });   // for tools/ probes
+// Traffic on the public roads. Its outlines join the missions' collision world, so the rig can hit them.
+const traffic = createTraffic(scene, MAP, world, Ground.roadClass, { count: touchFirst ? 14 : 24, maxGrade: Sim.MAX_GRADE });
+Missions.world(MAP).movers = traffic.movers;
 // ---- End world wiring ----
 
 function resize() {   // keeps the pixel ratio adaptive resolution settled on, rather than snapping back to the cap
@@ -721,11 +746,25 @@ function makeTrailer(tail) {   // origin at the kingpin
   block(0.06, 0.25, 2.2, tail, mid - P.trailerLength / 2, 1.35, 0, g);
   g.rotation.order = 'YZX'; scene.add(g); return g;
 }
-// Sets a vehicle on the terrain, pitched so the point len ahead (negative: behind) also touches the ground.
-function place(g, x, y, heading, len) {
-  const e = elev(x, y);
-  g.position.set(x, e, y);
-  g.rotation.set(0, -heading, Math.atan((elev(x + Math.cos(heading) * len, y + Math.sin(heading) * len) - e) / len));
+// Sets a vehicle on the ground on three contacts: both ends of the axle at (x, y), and the axle len ahead (negative:
+// behind). Pitch follows the slope along the rig; roll follows it across, so neither side's wheels sink into a bank.
+// Each wheel stays on the surface it is on where a yard road crosses an apron or roads overlap: it reads the height
+// nearest the rig's last one. After a jump (a restart, a new run) the rig lands on the surface nearest the ground.
+// Where two roads meet at different heights a contact can still land on the other one, so the lean is capped at the
+// steepest grade the dynamics feel (Sim.MAX_GRADE): what the driver sees matches what the truck does.
+// Suspension: the ground is drawn as flat facets, so the rig eases into each new slope over about 0.1 s rather than
+// snapping at a facet edge. After a jump it lands level with the ground at once.
+const lean = (dz, d) => Math.atan(clamp(dz / d, -Sim.MAX_GRADE, Sim.MAX_GRADE));
+function place(g, x, y, heading, len, dt) {
+  const c = Math.cos(heading), n = Math.sin(heading), w = P.width / 2, u = g.userData;
+  const ref = u.at && Math.hypot(x - u.at[0], y - u.at[1]) < 5 ? g.position.y : undefined;
+  const left = elev(x - n * w, y + c * w, ref), right = elev(x + n * w, y - c * w, ref), e = (left + right) / 2;
+  const roll = lean(right - left, P.width), pitch = lean(elev(x + c * len, y + n * len, ref) - e, len);
+  const k = ref === undefined ? 1 : 1 - Math.exp(-dt / 0.1);
+  u.roll = ref === undefined ? roll : u.roll + (roll - u.roll) * k;
+  u.pitch = ref === undefined ? pitch : u.pitch + (pitch - u.pitch) * k;
+  g.position.set(x, e, y); u.at = [x, y];
+  g.rotation.set(u.roll, -heading, u.pitch);
 }
 
 // Tractor: origin at the rear axle on the ground. body leans; wheels stay planted.
@@ -745,7 +784,7 @@ const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
 // ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
-const cabInt = buildCab(T, { params: P, map: window.GameMap, words: words.cab, fmt });
+const cabInt = buildCab(T, { params: P, words: words.cab, fmt });
 cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
 const extCab = [cab, shield, sideWin];
 // nav feed for the right screen: the mission route, target and objective text from ui.js.
@@ -764,6 +803,21 @@ function lerpState(a, b, t) {
 // Cameras cut between views and ease within one. upAng is the heading that points up the screen, for the HUD arrow.
 // Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
 // Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
+// Free look: drag the scene (mouse, trackpad or a finger off the controls) to look around; let go and the view eases
+// back to straight ahead. A drag across the whole window turns the view half way round. Chase and Cab only.
+const freeLook = { yaw: 0, pitch: 0, id: null, x: 0, y: 0 };
+canvas.addEventListener('pointerdown', e => {
+  if (freeLook.id !== null || !running) return;
+  freeLook.id = e.pointerId; freeLook.x = e.clientX; freeLook.y = e.clientY; canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== freeLook.id) return;
+  freeLook.yaw = clamp(freeLook.yaw - (e.clientX - freeLook.x) / innerWidth * Math.PI, -Math.PI, Math.PI);
+  freeLook.pitch = clamp(freeLook.pitch - (e.clientY - freeLook.y) / innerHeight * Math.PI / 2, -0.5, 0.6);
+  freeLook.x = e.clientX; freeLook.y = e.clientY;
+});
+const endLook = e => { if (e.pointerId === freeLook.id) freeLook.id = null; };
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endLook);
 const camAudio = { dist: 14, vr: 0 }; let lastDist = 14;   // audio.update reads distance and radial speed for Doppler
 let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0, fovNow = 0;
 const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0, y: 0 }, shake = { x: 0 };
@@ -783,10 +837,13 @@ const _q = new T.Quaternion(), _e = new T.Euler(), _v = new T.Vector3(), CAM_FWD
 function render(v, dt) {
   const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st), calm = !fullMotion.matches;
   clock += dt;
-  place(tractor, v.x, v.y, v.th, P.wheelbase);
-  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle);
+  place(tractor, v.x, v.y, v.th, P.wheelbase, dt);
+  if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle, dt); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle, dt);
   front.forEach(w => { w.rotation.y = -s.delta; });
-  body.rotation.z += (s.accel * 0.008 - body.rotation.z) * k;       // squat and dive
+  // Squat and dive follow the tyres' drive or brake force, which is the change in speed plus gravity's pull along
+  // the slope: a truck coasting downhill speeds up with no squat, and one holding speed uphill squats a little.
+  const pull = s.accel + 9.81 * Math.sin(tractor.rotation.z);
+  body.rotation.z += (pull * 0.004 - body.rotation.z) * k;
   body.rotation.x += (-s.latAccel * 0.012 - body.rotation.x) * k;   // roll out of the turn
   lamp.emissiveIntensity = input.brake > 0 ? 3 : 0.4;
 
@@ -795,7 +852,10 @@ function render(v, dt) {
     document.body.dataset.view = view.toLowerCase(); $('cam').setAttribute('aria-label', words.cameraIs(view === 'Top' && s.gear < 0 ? 'Top' : CAMS[camMode]));
     const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
   }
-  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);
+  const fx = Math.cos(v.th), fy = Math.sin(v.th), e = tractor.position.y, pace = clamp(sp / 27, 0, 1);
+  if (freeLook.id === null || view === 'Top') {   // eases home in about half a second once released
+    const kl = view === 'Top' ? 1 : 1 - Math.exp(-dt / 0.18); freeLook.yaw -= freeLook.yaw * kl; freeLook.pitch -= freeLook.pitch * kl;
+  }
   lastView = view;
   if (view === 'Top') {   // looks straight down with the direction of travel up the screen
     const rev = s.gear < 0, a = rev ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
@@ -809,12 +869,14 @@ function render(v, dt) {
     cabInt.update(s, dt, navFeed());
     // head motion: low-passed, tiny, opposite the acceleration; road texture shake from speed, rough ground and bumps
     const hk = 1 - Math.exp(-dt * 7), m = calm ? 0 : 1;
-    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.02);
-    const amp = ((sp > 0.5 ? 0.0012 + sp * 0.00006 + (s.offRoad ? 0.004 : 0) : 0) + shake.x) * m;
-    head.z += (clamp(-s.latAccel * 0.0045, -0.06, 0.06) * m - head.z) * hk;
-    head.x += (clamp(-s.accel * 0.004, -0.05, 0.05) * m - head.x) * hk;
-    head.p += (clamp(-s.accel * 0.0025, -0.012, 0.012) * m - head.p) * hk;
-    head.r += (clamp(-s.latAccel * 0.0016, -0.012, 0.012) * m - head.r) * hk;
+    // An air-suspended cab and seat soak up most of the road: the owner found the first tuning too shaky, so road
+    // texture is a few millimetres and the head moves about a third of what it did.
+    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.012);
+    const amp = ((sp > 0.5 ? 0.0004 + sp * 0.00002 + (s.offRoad ? 0.0015 : 0) : 0) + shake.x) * m;
+    head.z += (clamp(-s.latAccel * 0.0015, -0.02, 0.02) * m - head.z) * hk;
+    head.x += (clamp(-s.accel * 0.0015, -0.02, 0.02) * m - head.x) * hk;
+    head.p += (clamp(-s.accel * 0.0008, -0.004, 0.004) * m - head.p) * hk;
+    head.r += (clamp(-s.latAccel * 0.0005, -0.004, 0.004) * m - head.r) * hk;
     // the driver glances into the turn: up to 0.1 rad of yaw with the wheel, eased like the rest of the head
     head.y += (clamp(-s.delta / P.maxSteer * 0.16, -0.1, 0.1) * m - head.y) * (1 - Math.exp(-dt * 4));
     const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
@@ -822,7 +884,10 @@ function render(v, dt) {
     cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
     // a high centre seat looks down at a low dash: wide phones get up to 8 degrees, so the dash screens sit above the touch controls
     const look = -clamp((cam.aspect - 1.3) * 10, 0, 8) * Math.PI / 180;
-    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.3, head.y, head.r + sr, 'YXZ')));
+    // A driver's head holds the horizon: the eyes take back most of the cab's pitch on a grade or under power, so
+    // the dash tilts in view and the road ahead stays put.
+    const LEVEL = calm ? 0.9 : 0.7;
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.1 + freeLook.pitch - LEVEL * (tractor.rotation.z + body.rotation.z), head.y + clamp(freeLook.yaw, -2.4, 2.4), head.r + sr, 'YXZ')));
     upAng = v.th;
     // at least 92 degrees across, so near-square screens (iPad) still frame both dash screens
     const vWide = 2 * Math.atan(Math.tan(46 * Math.PI / 180) / cam.aspect) * 180 / Math.PI;
@@ -838,7 +903,10 @@ function render(v, dt) {
     if (cut) { back.x = dBack; back.v = 0; rise.x = dUp; rise.v = 0; }
     const w = calm ? 12 : 4.5; spring(back, dBack, w, 0.9, dt); spring(rise, dUp, w, 0.9, dt);
     setFov(55 + (calm ? 0 : pace * 8), 90, 1, dt, cut);
-    cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * back.x, e + rise.x, v.y - Math.sin(upAng) * back.x);
+    // free look orbits the rig; the camera never drops below 1.5 m over the ground it stands above
+    const ang = upAng - freeLook.yaw, lift = Math.sin(-freeLook.pitch) * back.x;
+    const px = v.x - Math.cos(ang) * back.x, py = v.y - Math.sin(ang) * back.x;
+    cam.up.set(0, 1, 0); cam.position.set(px, Math.max(e + rise.x + lift, elev(px, py) + 1.5), py);
     cam.lookAt(v.x + fx * 6, e + 2.5, v.y + fy * 6);
   }
   world.follow(tractor, trailer);
@@ -846,6 +914,7 @@ function render(v, dt) {
   beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
   camAudio.dist = cam.position.distanceTo(_v.set(v.x, e + 2, v.y));
   camAudio.vr = cut ? 0 : (lastDist - camAudio.dist) / Math.max(dt, 1e-3); lastDist = camAudio.dist;   // positive while closing
+  if (view === 'Cab') cabInt.renderViews(renderer, scene, on => { for (const m of extCab) m.visible = on; });
   renderer.render(scene, cam);
 }
 
@@ -901,6 +970,8 @@ function frame(now) {
   hud();
   ui.frame(running && !portrait.matches ? dt : 0, upAng);
   render(lerpState(prev, snap(s), running ? acc / DT : 1), dt);
+  traffic.update(running && !portrait.matches ? dt : 0,
+    { x: s.x, y: s.y, th: s.th, v: s.v, shapes: s.coupled ? [Sim.tractorShape(s, false), Sim.trailerShape(s)] : [Sim.tractorShape(s, false)] });
   world.update(cam.position);   // streams map chunks around the camera
   audio.update(s, input, lastView, camAudio);
   adaptResolution(dt);

@@ -1,5 +1,5 @@
 // Mission engine: a career of short trucking missions over map.js, stepped on sim.js. Pure: no DOM, storage or
-// wall-clock. Classic script: window.Missions in the browser, module.exports in Node. Loads after map.js and sim.js.
+// wall-clock. Classic script: window.Missions in the browser, module.exports in Node. Loads after map.js, ground.js and sim.js.
 //
 // A mission is data: a start (pose, charge, trailers) and a list of steps. Each step names a kind from KINDS,
 // the table that holds all step behaviour; every finished step is a scored section. A run is plain JSON (run.s
@@ -7,7 +7,8 @@
 (function (root) {
   'use strict';
 
-  const Sim = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.Sim;
+  const node = typeof module !== 'undefined' && module.exports;
+  const Sim = node ? require('./sim.js') : root.Sim, Ground = node ? require('./ground.js') : root.Ground;
   const P = Sim.PARAMS, MPH = Sim.MPH, LB = 0.45359237, FULL = Sim.LOADS.full.cargo, MILE = 1609.344;
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -171,7 +172,8 @@
       const c = Math.cos(o.heading), n = Math.sin(o.heading), h = o.width / 2;
       w.boxes.push([[o.front, h], [-o.rear, h], [-o.rear, -h], [o.front, -h]].map(([a, b]) => [o.x + a * c - b * n, o.y + a * n + b * c]));
     }
-    w.elevation = (x, y) => Sim.elevation(w, x, y);
+    // The drawn ground (ground.js) is the one the physics climbs, so a hill feels the way it looks.
+    w.elevation = Ground.build(map).heightAt;
     w.surface = (x, y) => Sim.surface(w, x, y);
     w.roadAt = (x, y) => Sim.roadAt(w, x, y);
     return w;
@@ -273,14 +275,14 @@
   }
 
   // Whether a rig can drive the straight line a-b: clear of buildings and barrels, and on a road or paved area
-  // except for `offroad` metres at its ends.
+  // except for `offroad` metres at its ends. Traffic passes, so it never blocks a route; otherwise the route flickers.
   function lineClear(w, a, b, offroad = 0) {
     const L = dist(a[0], a[1], b[0], b[1]);
     if (L < 0.5) return offroad > 0 || Sim.surface(w, a[0], a[1]) !== 'offroad';
     const h = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(h), s = Math.sin(h), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
     const half = L / 2, hw = 1.6;
     if (Sim.blocked(w, [[mx + half * c - hw * s, my + half * s + hw * c], [mx + half * c + hw * s, my + half * s - hw * c],
-      [mx - half * c + hw * s, my - half * s - hw * c], [mx - half * c - hw * s, my - half * s + hw * c]])) return false;
+      [mx - half * c + hw * s, my - half * s - hw * c], [mx - half * c - hw * s, my - half * s + hw * c]], false)) return false;
     if (w.barrels.some(r => segPoint(r.x, r.y, a[0], a[1], b[0], b[1]).d < hw + r.r + 1)) return false;
     for (let d = offroad; d <= L - offroad; d += 4) {
       if (Sim.surface(w, a[0] + c * d, a[1] + s * d) === 'offroad') return false;

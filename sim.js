@@ -330,11 +330,13 @@
     return reach * (ws > 0 ? zs / ws : 0) + (1 - reach) * terrain(world, ix, x, y);
   }
 
-  // Grade as [dz/dx, dz/dy], by central differences over 3 m.
-  function gradient(world, x, y) {
-    const h = 1.5;
-    const gx = (elevation(world, x + h, y) - elevation(world, x - h, y)) / (2 * h);
-    const gy = (elevation(world, x, y + h) - elevation(world, x, y - h)) / (2 * h);
+  // Grade as [dz/dx, dz/dy], by central differences over 3 m, on the world's own ground when it has one (missions.js
+  // gives the drawn ground), else on elevation(). ref is the rig's height, so where drivable surfaces overlap the
+  // grade is the one of the surface the rig is on, as index.html draws it.
+  function gradient(world, x, y, ref) {
+    const h = 1.5, z = world.elevation ? (px, py) => world.elevation(px, py, ref) : (px, py) => elevation(world, px, py);
+    const gx = (z(x + h, y) - z(x - h, y)) / (2 * h);
+    const gy = (z(x, y + h) - z(x, y - h)) / (2 * h);
     // Surveyed roads and pads meet at seams where the blend is steeper than any real road (up to 50% in the
     // generated map). Cap the slope the dynamics see at 8%, above any grade on this map's real roads, so a seam never stalls a reversing truck.
     const k = Math.min(1, MAX_GRADE / (Math.hypot(gx, gy) || 1));
@@ -389,8 +391,8 @@
     return out;
   }
 
-  // Whether a convex polygon overlaps any obstacle box.
-  function blocked(world, poly) {
+  // Whether a convex polygon overlaps any obstacle box, or with `moving`, any vehicle in traffic.
+  function blocked(world, poly, moving = true) {
     const ix = index(world), stamp = ++ix.stamp;
     for (const c of ix.cellsIn(aabb(poly))) {
       for (const box of c.boxes) {
@@ -399,6 +401,8 @@
         if (overlap(poly, box.poly)) return true;
       }
     }
+    // Moving traffic: convex outlines the browser refreshes every frame. Node runs have none.
+    if (moving) for (const m of world.movers || []) if (overlap(poly, m)) return true;
     return false;
   }
 
@@ -818,7 +822,8 @@
     s.drive += (driveTarget - s.drive) * kMotor;
     s.regen += (regenTarget - s.regen) * kMotor;
 
-    const [gx, gy] = gradient(world, s.x, s.y);
+    if (world.elevation) s.z = world.elevation(s.x, s.y, s.z);   // undefined at a new state: the surface nearest the ground
+    const [gx, gy] = gradient(world, s.x, s.y, s.z);
     // The tyre-force model takes over with the rear axle's speed, sideways included, so a sliding rig stays dynamic.
     const blend = clamp((Math.hypot(v0, s.vy) - P.kinematicSpeed) / (P.dynamicSpeed - P.kinematicSpeed), 0, 1);
     const env = {
@@ -882,7 +887,7 @@
   }
 
   const api = {
-    PARAMS, LOADS, WORLD, MPH, createState, step, hitch, tractorShape, trailerShape, trailerBox, trailerRear, mass,
+    PARAMS, LOADS, WORLD, MPH, MAX_GRADE, createState, step, hitch, tractorShape, trailerShape, trailerBox, trailerRear, mass,
     elevation, gradient, surface, roadAt, blocked,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

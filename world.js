@@ -7,6 +7,9 @@ import * as T from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// ground.js is a classic script that loads before this module: the one ground, its mesh spacing and road classes.
+const { GRID, SHOULDER, roadClass, polyDistance } = globalThis.Ground;
+
 const DEG = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -41,12 +44,11 @@ const SHADE_TINT = new T.Color(0.012, 0.03, 0.06), SHADE_OPACITY = 0.4;
 // ---------- Layout ----------
 const ROAD_TILE = 12, DASH = 3;            // m: the centre line runs 3 m dashes every 12 m; the road texture repeats with it
 const CENTRE_LINE = 0.075, EDGE_LINE = 0.1, EDGE_INSET = 0.5;   // m half-widths; edge lines sit 0.5 m inside the asphalt
-const SHOULDER = 1.6;                      // m of gravel beyond the asphalt edge; the sim counts its first metre as road
 const CONCRETE_TILE = 18, SLABS = 4;       // m: 4 x 4 slabs of 4.5 m per texture tile
 const DESERT_TILE = 16;                    // m
 // The map is streamed in CHUNK-metre squares on a GRID-metre ground mesh (the elevation data is 32 m): those within NEAR chunks of the camera are
 // drawn, those within PREFETCH are built ahead, a few milliseconds a frame, and those past KEEP are freed.
-const CHUNK = 512, GRID = 16, NEAR = 1, PREFETCH = 2, KEEP = 3, JOB_MS = 4;
+const CHUNK = 512, NEAR = 1, PREFETCH = 2, KEEP = 3, JOB_MS = 4;
 const FAR_CELL = 128, FAR_REACH = 7000, VIEW_FAR = 20000;   // m: the coarse ground past the chunks, out to the foothills
 const ROAD_STEP = 3, RIBBON_STRIDE = 3, NOMINAL_HALF = 5.75, LANE = 3.65, LINE = 0.15;   // m; the asphalt texture is painted for NOMINAL_HALF
 const VEG_CELL = 16, VEG_CLEAR = 4;   // m: one scrub, rock or tree candidate per cell, none within VEG_CLEAR of anything built
@@ -495,17 +497,6 @@ class Banded {
   }
 }
 
-function polyDistance(p, x, y) {   // 0 inside the polygon, else metres to its edge
-  let inside = false, d2 = Infinity;
-  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
-    const xi = p[i][0], yi = p[i][1], xj = p[j][0], yj = p[j][1];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-    const dx = xj - xi, dy = yj - yi, t = clamp(((x - xi) * dx + (y - yi) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-    const ex = x - xi - t * dx, ey = y - yi - t * dy;
-    d2 = Math.min(d2, ex * ex + ey * ey);
-  }
-  return inside ? 0 : Math.sqrt(d2);
-}
 const signedArea = p => p.reduce((a, q, i) => { const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1]; }, 0) / 2;
 
 // Soil patches at 60-300 m: pale caliche, ochre, and darker varnished gravel. Multiplies the desert texture.
@@ -518,14 +509,13 @@ function soil(x, y, out, k) {
 }
 
 // ---------- World ----------
-// Real scale, streamed. map.js is the one definition: MAP.heightAt is the ground; roads carry their own z, aprons and
-// buildings a flat z. Around the camera the map is built in CHUNK-metre squares on a GRID-metre ground mesh, each
+// Real scale, streamed. map.js holds the data and ground.js the one graded ground every object stands on. Around the camera the map is built in CHUNK-metre squares on a GRID-metre ground mesh, each
 // merged into five draws (ground, asphalt, paint, props, shade) and built a few milliseconds per frame. Past them one
 // coarse ground and one road mesh carry the view out to the foothills and a skyline ring. Structures (buildings,
 // docks, chargers, parked trucks, course furniture, rail, river) are few enough to merge once for the whole map.
 // tier: { touch, shadow } from index.html; start: [x, y] whose chunk is built before the first frame. Returns the
 // shared materials, follow(tractor, trailer) for the sun's shadow box, update(cameraPosition) once per frame,
-// heightAt(x, y) for the drivable surface, `far` for the camera's far plane, and `obstacles` (parked trucks).
+// heightAt(x, y) for what a wheel stands on, `far` for the camera's far plane, and `obstacles` (parked trucks).
 export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, start = [0, 0]) {
   const t0 = performance.now();
   const P = globalThis.Sim.PARAMS;
@@ -594,71 +584,9 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
     steel: C('#55585b'), rail: C('#3c3631'), ballast: C('#8a8278'), trim: C('#1b1e22'), panel: C('#c7c2b6'), dark: C('#2b2d30'),
   };
 
-  // ---- Grading: the ground meets every road, apron, building, the railway and the river ----
-  // Each is a constraint with a flat reach and a blend beyond it, applied in priority order (river, buildings, rail,
-  // aprons, roads), so the last and most important one wins where they meet. A 64 m grid indexes them.
-  const CELL = 64, cells = new Map(), cellKey = (x, y) => (Math.floor((x - bx0) / CELL) + 512) * 4096 + Math.floor((y - by0) / CELL) + 512;
-  function constrain(c, x0, y0, x1, y1) {
-    const r = c.flat + c.blend;
-    for (let x = x0 - r; x < x1 + r + CELL; x += CELL) for (let y = y0 - r; y < y1 + r + CELL; y += CELL) {
-      const k = cellKey(Math.min(x, x1 + r), Math.min(y, y1 + r));
-      if (!cells.has(k)) cells.set(k, []);
-      const list = cells.get(k); if (list.at(-1) !== c) list.push(c);
-    }
-  }
-  function segment(p, q, zp, zq, o) {
-    const c = { x0: p[0], y0: p[1], z0: zp, dx: q[0] - p[0], dy: q[1] - p[1], dz: zq - zp, poly: null, ...o };
-    c.len2 = c.dx * c.dx + c.dy * c.dy || 1;
-    constrain(c, Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1]));
-  }
-  function area(poly, z, o) {
-    const c = { poly, z, ...o };
-    constrain(c, Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1])));
-  }
-  // The river runs downhill: its level is the running minimum of the ground along it, in whichever direction keeps
-  // it closer to the ground.
-  const riverZ = (() => {
-    const h = MAP.river.map(p => MAP.heightAt(p[0], p[1])), down = h.slice(), up = h.slice();
-    for (let i = 1; i < h.length; i++) down[i] = Math.min(down[i - 1], h[i]);
-    for (let i = h.length - 2; i >= 0; i--) up[i] = Math.min(up[i + 1], h[i]);
-    const sum = a => a.reduce((s, v) => s + v, 0);
-    return sum(down) > sum(up) ? down : up;
-  })();
-  const railZ = MAP.railway.map(p => MAP.heightAt(p[0], p[1]));
-  const NONE = { lift: NaN, river: false };
-  MAP.river.forEach((p, i, a) => { if (a[i + 1]) segment(p, a[i + 1], riverZ[i], riverZ[i + 1], { ...NONE, river: true, flat: 6, blend: 16, sink: -1.6, edge: 0 }); });
-  for (const b of MAP.buildings) area(b.poly, b.z, { ...NONE, flat: 8, blend: 18, sink: -0.1, edge: 0 });
-  MAP.railway.forEach((p, i, a) => { if (a[i + 1]) segment(p, a[i + 1], railZ[i], railZ[i + 1], { ...NONE, flat: 3.5, blend: 16, sink: -0.1, edge: 2.5 }); });
-  for (const p of MAP.paved) area(p.poly, p.z, { lift: 0.03, river: false, flat: 8, blend: 24, sink: -0.06, edge: 0 });
+  // ---- Grading: ground.js owns the one ground; everything here stands on it ----
+  const GROUND = globalThis.Ground.build(MAP), { sample, heightAt, riverZ, railZ } = GROUND;
   const classes = MAP.roads.map(roadClass);
-  MAP.roads.forEach((r, ri) => r.pts.forEach((p, i, a) => {
-    if (a[i + 1]) segment(p, a[i + 1], p[2], a[i + 1][2], { lift: classes[ri].bias, river: false, flat: r.width / 2 + SHOULDER + 10, blend: 30, sink: -0.12, edge: r.width / 2 + 1 });
-  }));
-
-  // Ground height (graded), the drivable surface, clearance to anything built or drivable, and distance to the river
-  // centre line at (x, y). Allocation-free: the rig calls it every frame through heightAt.
-  const G = { h: 0, surf: 0, clear: 0, river: 0 };
-  function sample(x, y) {
-    const raw = MAP.heightAt(x, y);
-    let h = raw, surf = NaN, best = Infinity, clear = Infinity, river = Infinity;
-    const list = cells.get(cellKey(x, y));
-    if (list) for (let n = 0; n < list.length; n++) {
-      const c = list[n];
-      let d, z;
-      if (c.poly) { d = polyDistance(c.poly, x, y); z = c.z; }
-      else {
-        const t = clamp(((x - c.x0) * c.dx + (y - c.y0) * c.dy) / c.len2, 0, 1), ex = x - c.x0 - t * c.dx, ey = y - c.y0 - t * c.dy;
-        d = Math.sqrt(ex * ex + ey * ey); z = c.z0 + c.dz * t;
-      }
-      if (c.river) river = Math.min(river, d); else clear = Math.min(clear, d - c.edge);
-      // Where drivable surfaces overlap (junctions, an overpass), the one nearest the natural ground is the one here.
-      if (c.lift === c.lift && d <= c.edge && Math.abs(z - raw) < best) { best = Math.abs(z - raw); surf = z + c.lift; }
-      if (d < c.flat + c.blend) h += (z + c.sink - h) * (d <= c.flat ? 1 : 1 - smoothstep(c.flat, c.flat + c.blend, d));
-    }
-    G.h = h; G.surf = surf === surf ? surf : h; G.clear = clear; G.river = river;
-    return G;
-  }
-  const heightAt = (x, y) => sample(x, y).surf;
 
   // ---- Roads: resampled every ROAD_STEP metres along each carriageway; quads are filed by chunk ----
   const roads = MAP.roads.map((r, ri) => {
@@ -917,6 +845,69 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
         prev = b;
       }
     });
+  }
+
+  // ---- Speed limit signs: MUTCD R2-1, as Nevada posts them (NDOT follows the federal MUTCD) ----
+  // Black on white retroreflective sheeting, on galvanized square posts. Size by road type (MUTCD table 2B-1):
+  // 24 x 30 in on conventional roads, 36 x 48 in on multilane expressways, 48 x 60 in on freeways. The bottom edge
+  // stands 7 ft above the road edge and the face at least 12 ft from the travelled way (MUTCD 2A.18, 2A.19).
+  // A sign stands where each road's limit begins and then every mile, on the right of traffic. Ramps carry
+  // yellow advisory plates, not limits, so they get none.
+  {
+    const IN = 0.0254, MILE = 1609.344, POST = 2.5 * IN, OFFSET = 12 * 0.3048, BOTTOM = 7 * 0.3048, GALV = C('#a3a7aa');
+    const sizes = { freeway: [48, 60], expressway: [36, 48], road: [24, 30] };
+    const kind = rd => rd.r.name === 'I-80' ? 'freeway' : rd.cls.oneWay && rd.r.width >= 7 ? 'expressway' : 'road';
+    const mphOf = r => Math.round(r.speed / 0.44704 / 5) * 5;
+    const signs = [];
+    roads.forEach(rd => {
+      if (rd.cls.ramp || !(rd.r.speed > 0) || rd.n < 40) return;
+      const len = (rd.n - 1) * ROAD_STEP, [wIn, hIn] = sizes[kind(rd)];
+      for (const dir of rd.r.oneway ? [1] : [1, -1]) {
+        for (let at = 40; at < len - 60; at += MILE) {
+          // Walk on a few steps if the spot is on another road or apron, or against a building.
+          for (let tries = 0, d = at; tries < 6 && d < len - 20; tries++, d += 15) {
+            const k = Math.round((dir > 0 ? d : len - d) / ROAD_STEP), k2 = clamp(k + dir, 0, rd.n - 1);
+            const tx = rd.x[k2] - rd.x[k], ty = rd.y[k2] - rd.y[k], tl = Math.hypot(tx, ty) || 1;
+            const side = -dir, off = rd.half + OFFSET;   // right of travel: against the left normal going forward
+            const x = rd.x[k] + rd.nx[k] * side * off, y = rd.y[k] + rd.ny[k] * side * off, g = sample(x, y);
+            if (g.surf === g.surf || g.clear < 1.5) continue;
+            signs.push({ x, y, heading: Math.atan2(-ty, -tx), ground: GROUND.ground(x, y), edge: rd.z[k] + rd.cls.bias,
+              w: wIn * IN, h: hIn * IN, mph: mphOf(rd.r) });
+            break;
+          }
+        }
+      }
+    });
+
+    // One atlas: a face per limit, drawn to the R2-1 layout (border, SPEED, LIMIT, the number) at 8 px per inch.
+    const limits = [...new Set(signs.map(sg => sg.mph))].sort((a, b) => a - b), PX = 8, CW = 48 * PX, CH = 60 * PX;
+    const atlas = document.createElement('canvas'); atlas.width = CW * Math.max(1, limits.length); atlas.height = CH;
+    const cx = atlas.getContext('2d'), FONT = '"Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif';
+    limits.forEach((mph, i) => {
+      const x0 = i * CW, u = CW / 24;   // drawn on a 24-unit-wide grid so every size shares one layout
+      cx.fillStyle = '#f4f4f0'; cx.fillRect(x0, 0, CW, CH);
+      cx.strokeStyle = '#111'; cx.lineWidth = 0.625 * u; cx.beginPath(); cx.roundRect(x0 + 0.6 * u, 0.6 * u, CW - 1.2 * u, CH - 1.2 * u, 1.5 * u); cx.stroke();
+      cx.fillStyle = '#111'; cx.textAlign = 'center'; cx.textBaseline = 'alphabetic';
+      cx.font = `700 ${4.6 * u}px ${FONT}`; cx.fillText('SPEED', x0 + CW / 2, 7.2 * u); cx.fillText('LIMIT', x0 + CW / 2, 13 * u);
+      cx.font = `700 ${13.5 * u}px ${FONT}`; cx.fillText(String(mph), x0 + CW / 2, 26.6 * u);
+    });
+    const faceMat = new T.MeshStandardMaterial({ map: texture(atlas), roughness: 0.38, metalness: 0 });
+    faceMat.map.wrapS = faceMat.map.wrapT = T.ClampToEdgeWrapping;
+    const faces = new Batch(), white = C('#ffffff');
+    for (const sg of signs) {
+      const fx = Math.cos(sg.heading), fy = Math.sin(sg.heading), lx = -fy, ly = fx, bottom = sg.edge + BOTTOM, top = bottom + sg.h;
+      const posts = sg.w > 0.8 ? [-sg.w * 0.3, sg.w * 0.3] : [0];
+      for (const o of posts) structures.box(sg.x + lx * o - fx * 0.05, sg.y + ly * o - fy * 0.05, sg.ground - 0.4, POST, POST, top - 0.05 - sg.ground + 0.4, sg.heading, GALV);
+      structures.box(sg.x, sg.y, bottom, 0.004, sg.w, sg.h, sg.heading, GALV);   // the aluminium blank
+      const i = limits.indexOf(sg.mph), u0 = i / limits.length, u1 = (i + 1) / limits.length, b = faces.size;
+      const px = sg.x + fx * 0.003, py = sg.y + fy * 0.003, hw = sg.w / 2;
+      // a reader facing the sign has +l on their left
+      faces.v(px + lx * hw, bottom, py + ly * hw, white, u0, 0); faces.v(px - lx * hw, bottom, py - ly * hw, white, u1, 0);
+      faces.v(px - lx * hw, top, py - ly * hw, white, u1, 1); faces.v(px + lx * hw, top, py + ly * hw, white, u0, 1);
+      pushTri(faces.idx, faces.pos, b, b + 1, b + 2, fx, 0, fy); pushTri(faces.idx, faces.pos, b, b + 2, b + 3, fx, 0, fy);
+    }
+    const fm = faces.build(faceMat);
+    if (fm) { fm.castShadow = false; scene.add(fm); }
   }
 
   const shadeMesh = mesh(shade.pos, shade.idx, shadeMat, { uv: shade.uv });
@@ -1204,13 +1195,6 @@ export function buildWorld(scene, renderer, tier, MAP = globalThis.GameMap, star
   return { materials: MATERIALS, follow, update, restore, heightAt, far: VIEW_FAR, obstacles, stats: () => ({ chunks: chunks.size, active: active.size, built, buildMs, queued: queue.length + (job ? 1 : 0) }) };
 }
 
-// Road class: one-way carriageways (ids ending -eb, -wb, -nb, -sb, ...) and ramps get lane paint; the surface bias
-// layers overlapping ribbons (highway over ramp over street over yard road) so junctions do not flicker.
-function roadClass(r) {
-  const ramp = /ramp/i.test(r.name), divided = /-(n|s|e|w|nw|ne|sw|se)b(-\d+)?$/.test(r.id), yard = r.name === 'Yard road';
-  const highway = !ramp && (r.name === 'I-80' || r.name === 'USA Parkway');
-  return { ramp, yard, oneWay: ramp || divided, bias: highway ? 0.09 : ramp ? 0.075 : yard ? 0.045 : 0.06 };
-}
 // Painted lines as [offset left of centre, width, colour, dashed]. One-way: a yellow left edge, white right edge and
 // dashed white lanes (3 m dashes every 12 m). Two-way streets: a double yellow centre and white edges. Yard roads: none.
 const LINE_WHITE = new T.Color('#dcdad2'), LINE_YELLOW = new T.Color('#d8a93c');

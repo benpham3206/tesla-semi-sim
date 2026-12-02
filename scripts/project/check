@@ -2,6 +2,7 @@
 set -euo pipefail
 node --check sim.js
 node --check map.js
+node --check ground.js
 # world.js is an ES module; --check alone would parse a .js file as CommonJS.
 node --input-type=module --check - < world.js
 # Inline game module in index.html: syntax only, the 3D view itself needs a browser.
