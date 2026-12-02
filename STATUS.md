@@ -116,7 +116,7 @@ Boot time: 3.7 s against 3 s on Fast 4G. Then a full career run and an iOS inter
 
 Player-facing, robust-state and brand streams are merged. `make verify check test build` and `node tests/cockpit.test.js` pass; `dist/` (44 files precached) served offline logged zero console or CSP errors at 844x390 touch and 1440x900 across board, first-run tip, settings, cab HUD, results and credits.
 
-Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3 s); units in `cab.js`, `missions.js` and `audio.js`; owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix); full career memory run. Next bottleneck: boot time.
+Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3 s); units in `cab.js`, `missions.js` and `audio.js`; owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix). Offline, Security and the full-career memory run are proven below. Next bottleneck: boot time.
 
 ## Evidence
 
@@ -128,9 +128,11 @@ Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3
 | `node tests/cockpit.test.js` | Pass on the merged branch. It now also checks: mission 1 spawns on its start slot; the HUD objective and the cab nav route come from the run; the drawn parked Semis are the colliding ones; pagehide saves the run where it stands |
 | Perf along mission routes (built `dist/`, 844×390, SwiftShader) | 80 points sampled every 75 sim s from the bot's driven paths in all 9 missions, each in Cab, Top and Chase. Worst: 60 draws and 139k triangles (budgets 120 and 250k). Frame time not measured |
 | Missions 1 and 6 played through the UI (built `dist/`) | Board, mission row and Go, then scripted keys for about 8 s. The rig spawned on its slot (mission 6 coupled). The HUD and cab nav showed the objective and route. Collisions: 0. `semi.run.v1` restored to the same mission |
-| Offline and CSP | Built `dist/` with the `vercel.json` headers. After the service worker took control, an offline reload started a mission. 0 CSP violations, 0 page errors. Not checked on iOS Safari |
+| Offline and CSP (`robust-probe.mjs --dir dist --headers --only offline`) | The probe serves `dist/` with the `vercel.json` headers; all 5 reached the page and the vendor file was `immutable`. The service worker took control with 44 files cached. With the network off (a fetch failed), a reload started mission 1 and the bot drove it 25 sim s. 0 CSP violations, 0 console errors, 0 failed or off-origin requests. Control: an injected inline script and a fetch to example.com were both blocked and reported. Not checked on iOS Safari |
+| Full career memory (`--only career`, `dist/`, 1280x720, forced GC per mission) | All 9 missions completed back to back through the page, 0 collisions, 0 errors. Heap 14.0 MB at the board, 17.8 after mission 1, 18.1 to 18.9 after missions 2 to 6, one spike of 21.7 after mission 7, then 18.9 and 19.0: it came back down, so no growth. Textures 9 and programs 9 throughout. Geometries 86 to 120 and chunks 18 to 36, set by the route. The bot's inputs go through `ui.step`; sim time is fast-forwarded, so thermal and frame time are not measured |
+| WebGL loss mid-mission (`--only midloss`) | Context lost at 40 sim s, the bot drove 15 more sim s with it gone, then it was restored; mission 1 completed (0 collisions), rendering resumed (41 draw calls, 9 chunks), 0 errors |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
-| `node tools/robust-probe.mjs` | Pass: saves, context loss, audio, pacing and memory on source; boot on `dist/`. Numbers in Robust state and pacing above |
+| `node tools/robust-probe.mjs` | Pass: saves, context loss, audio, pacing and memory on source; boot on `dist/`. Numbers in Robust state and pacing above. `offline`, `career` and `midloss` run on `dist/` with `--headers` (see rows above) |
 | Real devices | Not yet checked |
 
 ## References
