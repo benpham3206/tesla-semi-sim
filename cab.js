@@ -73,18 +73,18 @@ export function buildCab(T, { params: P, map, words: W_, fmt }) {
   // The left one stands on the dash top on a short neck. The right one sits lower and further out on a pod
   // that rises from the right console, with the physical truck controls under it: hazard, trailer air supply, parking brake.
   const SW = 0.36, SH = SW * H / W, up = new T.Vector3(0, 1, 0);
-  const screens = [[-0.5, DASH + 0.03 + SH / 2], [0.6, DASH - 0.02 + SH / 2]].map(([z, y]) => {
-    const pos = new T.Vector3(5.28, y, z);
+  const screens = [[5.28, -0.5, DASH + 0.03 + SH / 2], [5.22, 0.53, DASH + 0.03 + SH / 2]].map(([x, z, y]) => {
+    const pos = new T.Vector3(x, y, z);   // the right pod stands proud of the dash face, toward the driver
     const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye, pos, up));
     const back = new T.Vector3(0, 0, -1).applyQuaternion(q), down = new T.Vector3(0, -1, 0).applyQuaternion(q);
     it.boxM(SW + 0.025, SH + 0.025, 0.03, new T.Matrix4().compose(pos.clone().addScaledVector(back, 0.02), q, new T.Vector3(1, 1, 1)), BEZEL);
-    if (z < 0) it.box(0.12, 0.05, 0.16, pos.x + 0.04, DASH + 0.025, z, DARK);                           // neck on the dash top
+    if (z < 0) it.box(0.1, 0.05, 0.16, pos.x + 0.1, DASH + 0.025, z, DARK);                           // neck on the dash top
     else {
-      const panel = pos.clone().addScaledVector(down, SH / 2 + 0.06).addScaledVector(back, 0.01);
+      const panel = new T.Vector3(5.09, DASH - 0.07, z);   // on the pod face, just proud of the dash so it reads below the screen
       it.boxM(0.24, 0.1, 0.05, new T.Matrix4().compose(panel, q, new T.Vector3(1, 1, 1)), DARK);          // control panel under the screen
       [['#1c1e21', -0.075], ['#c4262b', 0], ['#e2b22a', 0.075]].forEach(([c, u]) =>                      // hazard, air supply, parking brake
         it.boxM(0.05, 0.05, 0.02, new T.Matrix4().compose(panel.clone().addScaledVector(new T.Vector3(1, 0, 0).applyQuaternion(q), u).addScaledVector(back, -0.03), q, new T.Vector3(1, 1, 1)), c));
-      it.box(0.5, DASH - 1.2, 0.34, 5.18, (DASH + 1.2) / 2 - 0.08, 0.66, DARK);                             // pod rising from the console
+      it.box(0.4, DASH - 1.2, 0.34, 5.46, (DASH + 1.2) / 2 - 0.08, 0.58, DARK);                             // pod rising from the console
     }
     return { pos: pos.addScaledVector(back, -0.001), q };
   });
@@ -111,7 +111,7 @@ export function buildCab(T, { params: P, map, words: W_, fmt }) {
 
   // Wheel: round Model 3/Y style, horizontal spokes, a lower spoke, no badge. Spins about its own normal (+Z here).
   const wt = mk(), wheelParts = wt.parts;
-  const R = 0.23;
+  const R = 0.21;
   wheelParts.push({ geo: new T.TorusGeometry(R, 0.022, 8, 28), color: '#101113', m: new T.Matrix4() });
   wt.box(2 * R - 0.02, 0.05, 0.03, 0, 0.0, 0, '#17181b');           // horizontal spokes
   wt.box(0.14, 0.14, 0.05, 0, 0.0, 0.01, '#101113');                  // hub
@@ -120,7 +120,7 @@ export function buildCab(T, { params: P, map, words: W_, fmt }) {
   const wheelMesh = new T.Mesh(merge(wheelParts), matte);
   const spin = new T.Group(); spin.add(wheelMesh);
   const mount = new T.Group();
-  mount.position.set(4.97, 2.2, 0);
+  mount.position.set(5.0, 2.18, 0);
   mount.rotation.order = 'ZYX'; mount.rotation.y = -Math.PI / 2; mount.rotation.z = -0.38;   // face the driver, top leaning away
   mount.add(spin); group.add(mount);
 
