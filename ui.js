@@ -47,7 +47,7 @@ export const T = {
   // Board and brief
   career: 'Career', missions: 'Missions', credits: 'Credits', settings: 'Settings', close: 'Close',
   careerSub: (deliveries, stars, of) => `${count(deliveries, 'delivery', 'deliveries')} · ${stars} of ${of} stars`,
-  tipKeys: 'WASD or arrows to drive, R gear, C camera, P pause, M sound', tipHome: 'Add to Home Screen to play fullscreen',
+  tipKeys: 'WASD or arrows to drive, R gear, C camera, P pause, M sound, F fullscreen', tipHome: 'Add to Home Screen to play fullscreen',
   inProgress: 'In progress', fresh: 'New', inProgressAt: time => `In progress · ${time}`, missionN: n => `Mission ${n}`,
   cargo: 'Cargo', distance: 'Distance', par: 'Par', pay: 'Pay', noCargo: 'None', bobtail: 'Bobtail',
   unlockAfter: title => `Deliver ${title} to unlock`, endsRun: title => `Starting ends your run of ${title}`,

@@ -93,7 +93,10 @@ export function buildEngine(c, P) {
   const whine = gain(1);
   const whineIn = gain(0.02, filter('lowpass', 2500, 0.7, inBus));   // about 18 dB under the cab's road bed
   const regenTilt = filter('highshelf', 2500, 0, outBus);
-  const whineOut = gain(0.12, regenTilt);
+  // Outside, the orders above ~1.6 kHz read as harsh on laptop speakers (the owner heard it as treble-forward), so a
+  // gentle low-pass keeps the whine's pitch and takes its edge off.
+  const whineSoft = filter('lowpass', 1600, 0.5, regenTilt);
+  const whineOut = gain(0.12, whineSoft);
   whine.connect(whineIn); whine.connect(whineOut);
   const motors = MOTORS.map(m => {
     const level = gain(0, whine);
@@ -155,7 +158,7 @@ export function buildEngine(c, P) {
         const fade = m.fade ? clamp((m.fade[1] - kmh) / (m.fade[1] - m.fade[0]), 0, 1) : 1;
         aim(m.level.gain, moving * fade * (0.08 + 0.32 * load) * clamp(kmh / 12, 0.25, 1));
       }
-      aim(regenTilt.gain, 5 * regen);
+      aim(regenTilt.gain, 2 * regen);
       aim(whineOut.gain, 0.12 * Math.min(near, 1.5));
 
       // Road: two speed recordings crossfade, each pitched toward its true speed; the surface picks the texture.

@@ -82,7 +82,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
   .toast.show { opacity: 1; }
   body:not(.playing) :is(.hud, .controls, .toast) { visibility: hidden; }
   #rotate { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 16px; background: #0b0d10; text-align: center; }
-  @media (orientation: portrait) { #rotate { display: flex; } }
+  @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }   /* a tall desktop window is not a phone */
+  body[data-input="keys"] .controls { display: none; }   /* no touch screen: nothing to press */
 
   /* ===== Career UI (ui.js): HUD, board and brief, pause, results. Stageshow rules: one focal object per screen,
      solid surfaces that read over desert glare, one neutral family plus Tesla red for the primary action. ===== */
@@ -512,7 +513,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 // ---------- State ----------
 let s = null, prev = null, running = false, camMode = 1, goal = [0, 0];
 const CAMS = ['Chase', 'Cab', 'Top'];
-const portrait = matchMedia('(orientation: portrait)');
+const portrait = matchMedia('(orientation: portrait) and (pointer: coarse)');   // only a phone or tablet held upright pauses
 const fullMotion = matchMedia('(prefers-reduced-motion: no-preference)');
 const snap = st => ({ x: st.x, y: st.y, th: st.th, psi: st.psi, kx: st.kx, ky: st.ky, kpsi: st.kpsi, coupled: st.coupled });
 
@@ -569,10 +570,12 @@ addEventListener('keydown', e => {
   else if (k === 'enter' && !running) ui.primary();
   else if (k === 'escape' || k === 'p') ui.pause();
   else if (k === 'u') ui.hitch();
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => {}); }
   else { keys.add(k); tapped.add(k); }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', resetInput);
+// Leaving the window lets go of every key, so the rig would roll on unattended: pause the drive instead.
+addEventListener('blur', () => { resetInput(); if (ui?.screen === 'drive') ui.pause(); });
 portrait.addEventListener('change', () => { resetInput(); if (portrait.matches) audio.quiet(); else audio.resume(); });
 
 // Feel: tuned against the cohesion baseline's key ramp, stick dead zone and eased FOV; sim.js owns the vehicle.
@@ -667,6 +670,10 @@ const P = PARAMS;
 // a desktop's. min is the floor adaptive resolution may shed to.
 // ceiling: a desktop window moved to a screen with another devicePixelRatio keeps the first screen's cap.
 const touchFirst = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches;
+// The steer pad, pedals and gear button show on a device with a touch screen, and appear on the first touch anywhere
+// else. A Mac never shows them; its keys drive.
+document.body.dataset.input = touchFirst || navigator.maxTouchPoints > 0 ? 'touch' : 'keys';
+addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') document.body.dataset.input = 'touch'; }, true);
 const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
   : Math.min(screen.width, screen.height) < 600 ? { max: 1.35, min: 0.7, shadow: 1024 } : { max: 1.25, min: 0.7, shadow: 1024 };
 let renderer;
@@ -767,6 +774,22 @@ function lerpState(a, b, t) {
 // Cameras cut between views and ease within one. upAng is the heading that points up the screen, for the HUD arrow.
 // Chase: springs on the camera's offset from the truck (not its world position), so it orbits and carries the mass.
 // Cab: hard-mounted, so head motion is small. Reduced motion drops surge, head motion, shake and the speed FOV.
+const rig = { p: 0, r: 0 };   // the tractor's eased pitch and roll
+// Free look: drag the scene (mouse, trackpad or a finger off the controls) to look around; let go and the view eases
+// back to straight ahead. A drag across the whole window turns the view half way round. Chase and Cab only.
+const freeLook = { yaw: 0, pitch: 0, id: null, x: 0, y: 0 };
+canvas.addEventListener('pointerdown', e => {
+  if (freeLook.id !== null || !running) return;
+  freeLook.id = e.pointerId; freeLook.x = e.clientX; freeLook.y = e.clientY; canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (e.pointerId !== freeLook.id) return;
+  freeLook.yaw = clamp(freeLook.yaw - (e.clientX - freeLook.x) / innerWidth * Math.PI, -Math.PI, Math.PI);
+  freeLook.pitch = clamp(freeLook.pitch - (e.clientY - freeLook.y) / innerHeight * Math.PI / 2, -0.5, 0.6);
+  freeLook.x = e.clientX; freeLook.y = e.clientY;
+});
+const endLook = e => { if (e.pointerId === freeLook.id) freeLook.id = null; };
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, endLook);
 const camAudio = { dist: 14, vr: 0 }; let lastDist = 14;   // audio.update reads distance and radial speed for Doppler
 let camYaw = 0, topAng = 0, upAng = 0, orbit = 0, lastView = '', clock = 0, fovNow = 0;
 const back = { x: 13, v: 0 }, rise = { x: 5.5, v: 0 }, head = { x: 0, z: 0, p: 0, r: 0, y: 0 }, shake = { x: 0 };
@@ -787,6 +810,13 @@ function render(v, dt) {
   const st = { ...s, ...v }, k = 1 - Math.exp(-dt * 6), sp = Math.abs(s.v), [hx, hy] = Sim.hitch(st), calm = !fullMotion.matches;
   clock += dt;
   place(tractor, v.x, v.y, v.th, P.wheelbase);
+  // Suspension: the ground is drawn as flat facets, so the tractor eases into each new slope over about 0.1 s rather
+  // than snapping at a facet edge. A jump larger than any slope change (a restart) snaps.
+  const ks = 1 - Math.exp(-dt / 0.1);
+  for (const [axis, key] of [['x', 'r'], ['z', 'p']]) {
+    const d = tractor.rotation[axis] - rig[key];
+    tractor.rotation[axis] = rig[key] = Math.abs(d) > 0.2 ? tractor.rotation[axis] : rig[key] + d * ks;
+  }
   if (v.coupled) place(trailer, hx, hy, v.psi, -P.kingpinToAxle); else place(trailer, v.kx, v.ky, v.kpsi, -P.kingpinToAxle);
   front.forEach(w => { w.rotation.y = -s.delta; });
   body.rotation.z += (s.accel * 0.008 - body.rotation.z) * k;       // squat and dive
@@ -799,6 +829,9 @@ function render(v, dt) {
     const cabOn = view === 'Cab'; cabInt.group.visible = cabOn; for (const m of extCab) m.visible = !cabOn;
   }
   const fx = Math.cos(v.th), fy = Math.sin(v.th), e = elev(v.x, v.y), pace = clamp(sp / 27, 0, 1);
+  if (freeLook.id === null || view === 'Top') {   // eases home in about half a second once released
+    const kl = view === 'Top' ? 1 : 1 - Math.exp(-dt / 0.18); freeLook.yaw -= freeLook.yaw * kl; freeLook.pitch -= freeLook.pitch * kl;
+  }
   lastView = view;
   if (view === 'Top') {   // looks straight down with the direction of travel up the screen
     const rev = s.gear < 0, a = rev ? (v.coupled ? v.psi : v.th) + Math.PI : v.th;
@@ -812,12 +845,14 @@ function render(v, dt) {
     cabInt.update(s, dt, navFeed());
     // head motion: low-passed, tiny, opposite the acceleration; road texture shake from speed, rough ground and bumps
     const hk = 1 - Math.exp(-dt * 7), m = calm ? 0 : 1;
-    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.02);
-    const amp = ((sp > 0.5 ? 0.0012 + sp * 0.00006 + (s.offRoad ? 0.004 : 0) : 0) + shake.x) * m;
-    head.z += (clamp(-s.latAccel * 0.0045, -0.06, 0.06) * m - head.z) * hk;
-    head.x += (clamp(-s.accel * 0.004, -0.05, 0.05) * m - head.x) * hk;
-    head.p += (clamp(-s.accel * 0.0025, -0.012, 0.012) * m - head.p) * hk;
-    head.r += (clamp(-s.latAccel * 0.0016, -0.012, 0.012) * m - head.r) * hk;
+    // An air-suspended cab and seat soak up most of the road: the owner found the first tuning too shaky, so road
+    // texture is a few millimetres and the head moves about a third of what it did.
+    shake.x = Math.max(shake.x * Math.exp(-dt * 6), (s.bump || 0) * 0.012);
+    const amp = ((sp > 0.5 ? 0.0004 + sp * 0.00002 + (s.offRoad ? 0.0015 : 0) : 0) + shake.x) * m;
+    head.z += (clamp(-s.latAccel * 0.0015, -0.02, 0.02) * m - head.z) * hk;
+    head.x += (clamp(-s.accel * 0.0015, -0.02, 0.02) * m - head.x) * hk;
+    head.p += (clamp(-s.accel * 0.0008, -0.004, 0.004) * m - head.p) * hk;
+    head.r += (clamp(-s.latAccel * 0.0005, -0.004, 0.004) * m - head.r) * hk;
     // the driver glances into the turn: up to 0.1 rad of yaw with the wheel, eased like the rest of the head
     head.y += (clamp(-s.delta / P.maxSteer * 0.16, -0.1, 0.1) * m - head.y) * (1 - Math.exp(-dt * 4));
     const sy = amp * (Math.sin(clock * 71) + 0.6 * Math.sin(clock * 113 + 1)), sr = amp * 0.5 * Math.sin(clock * 53 + 2);
@@ -825,7 +860,7 @@ function render(v, dt) {
     cam.position.copy(body.localToWorld(_v.set(cabInt.eye.x + head.x, cabInt.eye.y + sy, cabInt.eye.z + head.z)));
     // a high centre seat looks down at a low dash: wide phones get up to 8 degrees, so the dash screens sit above the touch controls
     const look = -clamp((cam.aspect - 1.3) * 10, 0, 8) * Math.PI / 180;
-    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.3, head.y, head.r + sr, 'YXZ')));
+    body.getWorldQuaternion(cam.quaternion).multiply(CAM_FWD).multiply(_q.setFromEuler(_e.set(look + head.p + sy * 0.1 + freeLook.pitch, head.y + clamp(freeLook.yaw, -2.4, 2.4), head.r + sr, 'YXZ')));
     upAng = v.th;
     // at least 92 degrees across, so near-square screens (iPad) still frame both dash screens
     const vWide = 2 * Math.atan(Math.tan(46 * Math.PI / 180) / cam.aspect) * 180 / Math.PI;
@@ -841,7 +876,10 @@ function render(v, dt) {
     if (cut) { back.x = dBack; back.v = 0; rise.x = dUp; rise.v = 0; }
     const w = calm ? 12 : 4.5; spring(back, dBack, w, 0.9, dt); spring(rise, dUp, w, 0.9, dt);
     setFov(55 + (calm ? 0 : pace * 8), 90, 1, dt, cut);
-    cam.up.set(0, 1, 0); cam.position.set(v.x - Math.cos(upAng) * back.x, e + rise.x, v.y - Math.sin(upAng) * back.x);
+    // free look orbits the rig; the camera never drops below 1.5 m over the ground it stands above
+    const ang = upAng - freeLook.yaw, lift = Math.sin(-freeLook.pitch) * back.x;
+    const px = v.x - Math.cos(ang) * back.x, py = v.y - Math.sin(ang) * back.x;
+    cam.up.set(0, 1, 0); cam.position.set(px, Math.max(e + rise.x + lift, elev(px, py) + 1.5), py);
     cam.lookAt(v.x + fx * 6, e + 2.5, v.y + fy * 6);
   }
   world.follow(tractor, trailer);
