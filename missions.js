@@ -1,5 +1,5 @@
 // Mission engine: a career of short trucking missions over map.js, stepped on sim.js. Pure: no DOM, storage or
-// wall-clock. Classic script: window.Missions in the browser, module.exports in Node. Loads after map.js and sim.js.
+// wall-clock. Classic script: window.Missions in the browser, module.exports in Node. Loads after map.js, ground.js and sim.js.
 //
 // A mission is data: a start (pose, charge, trailers) and a list of steps. Each step names a kind from KINDS,
 // the table that holds all step behaviour; every finished step is a scored section. A run is plain JSON (run.s
@@ -7,7 +7,8 @@
 (function (root) {
   'use strict';
 
-  const Sim = typeof module !== 'undefined' && module.exports ? require('./sim.js') : root.Sim;
+  const node = typeof module !== 'undefined' && module.exports;
+  const Sim = node ? require('./sim.js') : root.Sim, Ground = node ? require('./ground.js') : root.Ground;
   const P = Sim.PARAMS, MPH = Sim.MPH, LB = 0.45359237, FULL = Sim.LOADS.full.cargo, MILE = 1609.344;
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -171,7 +172,8 @@
       const c = Math.cos(o.heading), n = Math.sin(o.heading), h = o.width / 2;
       w.boxes.push([[o.front, h], [-o.rear, h], [-o.rear, -h], [o.front, -h]].map(([a, b]) => [o.x + a * c - b * n, o.y + a * n + b * c]));
     }
-    w.elevation = (x, y) => Sim.elevation(w, x, y);
+    // The drawn ground (ground.js) is the one the physics climbs, so a hill feels the way it looks.
+    w.elevation = Ground.build(map).heightAt;
     w.surface = (x, y) => Sim.surface(w, x, y);
     w.roadAt = (x, y) => Sim.roadAt(w, x, y);
     return w;

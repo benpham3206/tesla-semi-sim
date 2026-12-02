@@ -330,11 +330,12 @@
     return reach * (ws > 0 ? zs / ws : 0) + (1 - reach) * terrain(world, ix, x, y);
   }
 
-  // Grade as [dz/dx, dz/dy], by central differences over 3 m.
+  // Grade as [dz/dx, dz/dy], by central differences over 3 m, on the world's own ground when it has one (missions.js
+  // gives the drawn ground), else on elevation().
   function gradient(world, x, y) {
-    const h = 1.5;
-    const gx = (elevation(world, x + h, y) - elevation(world, x - h, y)) / (2 * h);
-    const gy = (elevation(world, x, y + h) - elevation(world, x, y - h)) / (2 * h);
+    const h = 1.5, z = world.elevation || ((px, py) => elevation(world, px, py));
+    const gx = (z(x + h, y) - z(x - h, y)) / (2 * h);
+    const gy = (z(x, y + h) - z(x, y - h)) / (2 * h);
     // Surveyed roads and pads meet at seams where the blend is steeper than any real road (up to 50% in the
     // generated map). Cap the slope the dynamics see at 8%, above any grade on this map's real roads, so a seam never stalls a reversing truck.
     const k = Math.min(1, MAX_GRADE / (Math.hypot(gx, gy) || 1));

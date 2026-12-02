@@ -493,6 +493,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <div id="rotate"><div class="ui-sheet"><h2 class="ui-sheet-title" data-t="rotateTitle"></h2><p class="ui-sheet-text" data-t="rotateText"></p></div></div>
 
 <script src="map.js"></script>
+<script src="ground.js"></script>
 <script src="sim.js"></script>
 <script src="missions.js"></script>
 <script type="module">
@@ -721,11 +722,13 @@ function makeTrailer(tail) {   // origin at the kingpin
   block(0.06, 0.25, 2.2, tail, mid - P.trailerLength / 2, 1.35, 0, g);
   g.rotation.order = 'YZX'; scene.add(g); return g;
 }
-// Sets a vehicle on the terrain, pitched so the point len ahead (negative: behind) also touches the ground.
+// Sets a vehicle on the ground on three contacts: both ends of the axle at (x, y), and the axle len ahead (negative:
+// behind). Pitch follows the slope along the rig; roll follows it across, so neither side's wheels sink into a bank.
 function place(g, x, y, heading, len) {
-  const e = elev(x, y);
+  const c = Math.cos(heading), n = Math.sin(heading), w = P.width / 2;
+  const left = elev(x - n * w, y + c * w), right = elev(x + n * w, y - c * w), e = (left + right) / 2;
   g.position.set(x, e, y);
-  g.rotation.set(0, -heading, Math.atan((elev(x + Math.cos(heading) * len, y + Math.sin(heading) * len) - e) / len));
+  g.rotation.set(Math.atan((right - left) / P.width), -heading, Math.atan((elev(x + c * len, y + n * len) - e) / len));
 }
 
 // Tractor: origin at the rear axle on the ground. body leans; wheels stay planted.
