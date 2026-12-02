@@ -80,10 +80,10 @@ export function buildCab(T, { params: P, map, words: W_, fmt }) {
     it.boxM(SW + 0.025, SH + 0.025, 0.03, new T.Matrix4().compose(pos.clone().addScaledVector(back, 0.02), q, new T.Vector3(1, 1, 1)), BEZEL);
     if (z < 0) it.box(0.1, 0.05, 0.16, pos.x + 0.1, DASH + 0.025, z, DARK);                           // neck on the dash top
     else {
-      const panel = new T.Vector3(5.09, DASH - 0.07, z);   // on the pod face, just proud of the dash so it reads below the screen
-      it.boxM(0.24, 0.1, 0.05, new T.Matrix4().compose(panel, q, new T.Vector3(1, 1, 1)), DARK);          // control panel under the screen
-      [['#1c1e21', -0.075], ['#c4262b', 0], ['#e2b22a', 0.075]].forEach(([c, u]) =>                      // hazard, air supply, parking brake
-        it.boxM(0.05, 0.05, 0.02, new T.Matrix4().compose(panel.clone().addScaledVector(new T.Vector3(1, 0, 0).applyQuaternion(q), u).addScaledVector(back, -0.03), q, new T.Vector3(1, 1, 1)), c));
+      const panel = new T.Vector3(5.115, DASH - 0.035, z - 0.02);   // on the pod face, just proud of the dash so it reads below the screen
+      it.boxM(0.17, 0.055, 0.03, new T.Matrix4().compose(panel, q, new T.Vector3(1, 1, 1)), DARK);          // control panel under the screen
+      [['#1c1e21', -0.05], ['#c4262b', 0], ['#e2b22a', 0.05]].forEach(([c, u]) =>                      // hazard, air supply, parking brake
+        it.boxM(0.032, 0.032, 0.012, new T.Matrix4().compose(panel.clone().addScaledVector(new T.Vector3(1, 0, 0).applyQuaternion(q), u).addScaledVector(back, -0.018), q, new T.Vector3(1, 1, 1)), c));
       it.box(0.4, DASH - 1.2, 0.34, 5.46, (DASH + 1.2) / 2 - 0.08, 0.58, DARK);                             // pod rising from the console
     }
     return { pos: pos.addScaledVector(back, -0.001), q };
