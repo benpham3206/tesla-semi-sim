@@ -103,20 +103,29 @@ Play every mission by hand on the bar devices and tune fairness: par times, dock
 - **WebGL context loss.** On `webglcontextrestored`, `world.restore()` bakes the sky and image-based light again, and `cabInt.restore()` repaints both screens. three.js re-uploads the geometry, chunks and canvas textures itself. After `loseContext` and `restoreContext` mid-drive: same draw calls (37), mean luminance 127.3 then 126.7, 9 chunks, cab screens drawn, no errors.
 - **Audio.** `audio.resume()` now runs on state changes, every frame while the context is held (throttled to once a second), on `pageshow`, `focus`, and any tap or key. It stays off while the page is hidden. With the context suspended and no gesture, sound came back with gain 1. It stays suspended while hidden and comes back on return. iOS `interrupted` was not run on a device.
 - **Pacing.** The loop was already right, so it is unchanged. Under a simulated vsync with jitter 0 / 0.4 ms at 120 Hz and 0 ms at 60 Hz, there were 79–81 steps per 80 expected (160/160 at 60 Hz) and never two in one frame. The drawn rig's worst frame-to-frame speed change was 0.36%, 0.24% and 0.16%. The cab camera once hopped about 0.1 m in one 120 Hz run; the drawn tractor did not. That points to terrain pitch under the eye, not the loop. Not confirmed.
-- **First interactive frame** (built `dist/`, gzipped, 4x CPU, SwiftShader): 3.7 s on Fast 4G (60 ms, 9 Mbps) and 6.7 s on Slow 4G (150 ms, 1.6 Mbps), 509 KB. Over the 3 s bar.
+- **First interactive frame** (built `dist/`, gzipped, 4x CPU, SwiftShader). The probe now reads a `first-frame` mark that `index.html` sets when the second frame starts; polling from the probe ran 1-3 s late behind long tasks, and it still prints that time for scale. Same session, same load (load average about 7.7 on 4 cores, so all numbers run high), two runs each:
+
+  | | Fast 4G (60 ms, 9 Mbps) | Slow 4G (150 ms, 1.6 Mbps) | Transfer |
+  |---|---|---|---|
+  | Before (19346ae) | 3.90, 4.01 s | 6.26, 6.35 s | 519 KB |
+  | After | 3.37, 3.11 s | 5.52, 5.88 s | 438 KB |
+
+  Changes: the whole module graph is `modulepreload`ed (the import map moved into `<head>` ahead of it), so the network is done by about 0.56 s instead of 0.84 s; `map.js` terrain is packed as signed-byte residuals by `tools/build-map.mjs` (212 to 131 KB gzipped, lossless, checked by a round trip at generation); the board is built while the GPU compiles shaders. Where the rest goes (trace, Fast 4G): module evaluation about 1.15 s (world build 0.5-0.65 s with the sky bake 0.18 s, board 0.16-0.23 s), then the first frame about 1.2 s, of which 0.24 s is script and the rest SwiftShader drawing and compiling 9 programs on the CPU (this Chrome has no `KHR_parallel_shader_compile`). Audio is not fetched before the first frame. Texture painting already waits for idle time. Vercel compresses text responses itself; not checked against a deployment.
 - **Memory**, after forced GC at the board, across two rounds of missions 1–3 (6 s of driving each):
   - Heap: 15.1 MB at boot, 17.5 MB after round 1, 17.7 MB after round 2.
   - Geometries 111, textures 9, programs 9 and chunks 33 after each round.
 
 ### Next bottleneck
 
-Boot time: 3.7 s against 3 s on Fast 4G. Then a full career run and an iOS interruption on the owner's devices.
+Boot time: 3.1-3.4 s against 3 s on Fast 4G under heavy machine load; the remainder is mostly software-GPU frame cost, so a quiet-machine run or a real phone over 4G should decide whether more cutting is needed. Then a full career run and an iOS interruption on the owner's devices.
 
 ## Release integration (2026-12-01)
 
 Player-facing, robust-state and brand streams are merged. `make verify check test build` and `node tests/cockpit.test.js` pass; `dist/` (44 files precached) served offline logged zero console or CSP errors at 844x390 touch and 1440x900 across board, first-run tip, settings, cab HUD, results and credits.
 
-Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3 s); units in `cab.js`, `missions.js` and `audio.js`; owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix); full career memory run. Next bottleneck: boot time.
+Remaining release-bar items: first interactive frame (3.1-3.4 s on Fast 4G against 3 s, see Robust state); owner device checks (iOS audio interruption, 20-minute thermal run, 120 Hz ProMotion, device matrix). Offline, Security and the full-career memory run are proven below. Next bottleneck: boot time, measured on a quiet machine or a phone.
+
+Units and strings: `cab.js` and `audio.js` now take words and units from `ui.js` (`T.cab`, `T.sound*`, `fmt`); `ui.js` converts mph in mission text, and kWh/mi, for km/h players. Results highlights marked good carry a check mark. Distance counters no longer roll in a leading 0 (the "005 m" frame). Metric mode not viewed in a browser.
 
 ## Evidence
 
@@ -128,9 +137,11 @@ Remaining release-bar items: first interactive frame (3.7 s on Fast 4G against 3
 | `node tests/cockpit.test.js` | Pass on the merged branch. It now also checks: mission 1 spawns on its start slot; the HUD objective and the cab nav route come from the run; the drawn parked Semis are the colliding ones; pagehide saves the run where it stands |
 | Perf along mission routes (built `dist/`, 844×390, SwiftShader) | 80 points sampled every 75 sim s from the bot's driven paths in all 9 missions, each in Cab, Top and Chase. Worst: 60 draws and 139k triangles (budgets 120 and 250k). Frame time not measured |
 | Missions 1 and 6 played through the UI (built `dist/`) | Board, mission row and Go, then scripted keys for about 8 s. The rig spawned on its slot (mission 6 coupled). The HUD and cab nav showed the objective and route. Collisions: 0. `semi.run.v1` restored to the same mission |
-| Offline and CSP | Built `dist/` with the `vercel.json` headers. After the service worker took control, an offline reload started a mission. 0 CSP violations, 0 page errors. Not checked on iOS Safari |
+| Offline and CSP (`robust-probe.mjs --dir dist --headers --only offline`) | The probe serves `dist/` with the `vercel.json` headers; all 5 reached the page and the vendor file was `immutable`. The service worker took control with 44 files cached. With the network off (a fetch failed), a reload started mission 1 and the bot drove it 25 sim s. 0 CSP violations, 0 console errors, 0 failed or off-origin requests. Control: an injected inline script and a fetch to example.com were both blocked and reported. Not checked on iOS Safari |
+| Full career memory (`--only career`, `dist/`, 1280x720, forced GC per mission) | All 9 missions completed back to back through the page, 0 collisions, 0 errors. Heap 14.0 MB at the board, 17.8 after mission 1, 18.1 to 18.9 after missions 2 to 6, one spike of 21.7 after mission 7, then 18.9 and 19.0: it came back down, so no growth. Textures 9 and programs 9 throughout. Geometries 86 to 120 and chunks 18 to 36, set by the route. The bot's inputs go through `ui.step`; sim time is fast-forwarded, so thermal and frame time are not measured |
+| WebGL loss mid-mission (`--only midloss`) | Context lost at 40 sim s, the bot drove 15 more sim s with it gone, then it was restored; mission 1 completed (0 collisions), rendering resumed (41 draw calls, 9 chunks), 0 errors |
 | Map alignment | 11 overlays against satellite imagery, checked by eye |
-| `node tools/robust-probe.mjs` | Pass: saves, context loss, audio, pacing and memory on source; boot on `dist/`. Numbers in Robust state and pacing above |
+| `node tools/robust-probe.mjs` | Pass: saves, context loss, audio, pacing and memory on source; boot on `dist/`. Numbers in Robust state and pacing above. `offline`, `career` and `midloss` run on `dist/` with `--headers` (see rows above) |
 | Real devices | Not yet checked |
 
 ## References

@@ -216,7 +216,7 @@ function softClip() {
   return curve;
 }
 
-// The live player. env: {canPlay(): boolean, button: element, toast(text, ms), params: Sim.PARAMS}.
+// The live player. env: {canPlay(): boolean, button: element, toast(text, ms), params: Sim.PARAMS, words: ui.js T}.
 export function createAudio(env) {
   const audio = {
     ctx: null, master: null, engine: null, on: true, audible: false, nextMix: 0, reverseSince: null, nextImpact: 0,
@@ -258,7 +258,7 @@ export function createAudio(env) {
       this.on = false;
       const button = env.button;
       button.disabled = true; button.setAttribute('aria-pressed', 'false');
-      env.toast('Sound unavailable', 1200);
+      env.toast(env.words.soundUnavailable, 1200);
     },
     toggle() {
       const button = env.button;
@@ -266,7 +266,7 @@ export function createAudio(env) {
       this.on = !this.on;
       button.setAttribute('aria-pressed', String(this.on));
       if (this.on) this.unlock(); else this.quiet();
-      if (!button.disabled) env.toast(this.on ? 'Sound on' : 'Sound off', 900);
+      if (!button.disabled) env.toast(this.on ? env.words.soundOn : env.words.soundOff, 900);
     },
     quiet() {
       this.brakeHeld = this.braking = false;

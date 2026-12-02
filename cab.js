@@ -3,19 +3,19 @@
 // The eye sits 0.5 m behind the front axle on the centreline, 2.6 m above the road (research: dynamics-params.md).
 // No brand text or logos anywhere: the real wheel's badge is deliberately left off.
 //
-// buildCab(T, { params, map }) -> { group, mirrors, screens, spin, wheel(angle), eye, update(s, dt, nav) }
+// buildCab(T, { params, map, words, fmt }) -> { group, mirrors, screens, spin, wheel(angle), eye, update(s, dt, nav) }
 //   group   interior meshes, add to the tractor body and show only in the cab view (3 draws)
 //   mirrors exterior mirror heads, always visible (1 draw)
 //   nav     { route: [[x,y],...] | null, target: [x,y] | null, man: { d, dir } | null, rem: metres | null } read at <= 15 Hz;
 //           man and rem come from ui.js, the one source the objective pill also reads, so the two never disagree
+//   words   the cab strings (ui.js T.cab); fmt  { speed(mps), speedUnit(), distance(m) } in the player's units, also from ui.js
 // Screens redraw only when a shown value changes, and at most every 66 ms.
 
 const W = 512, H = 384, MIN_GAP = 0.066;
-const MPH = 0.44704, MI = 1609.344, FT = 0.3048;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-export function buildCab(T, { params: P, map }) {
+export function buildCab(T, { params: P, map, words: W_, fmt }) {
   const eye = new T.Vector3(P.wheelbase - 0.5, 2.6, 0);
 
   // ---------- Geometry merged into one vertex-coloured mesh per group ----------
@@ -133,11 +133,11 @@ export function buildCab(T, { params: P, map }) {
   const L = cL.getContext('2d');
   const lKey = { v: '' };
   function drawLeft(s) {
-    const mph = Math.round(Math.abs(s.v) / MPH), pct = s.batteryKWh / P.batteryKWh * 100;
+    const mph = fmt.speed(s.v), pct = s.batteryKWh / P.batteryKWh * 100;
     const kw = s.power / 1000, art = s.coupled ? wrap(s.psi - s.th) : 0;
     const regen = clamp(-s.power / P.regenPower, 0, 1), drive = clamp(s.power / P.peakPower, 0, 1), brake = clamp(s.brakeTractor || 0, 0, 1);
     const braking = brake > 0.05;
-    const key = [mph, s.gear < 0 ? 'R' : 'D', pct.toFixed(0), (regen * 40) | 0, (drive * 40) | 0, (brake * 20) | 0, (art * 120) | 0, s.coupled ? 1 : 0].join('|');
+    const key = [mph, s.gear < 0 ? 'R' : 'D', pct.toFixed(0), (regen * 40) | 0, (drive * 40) | 0, (brake * 20) | 0, (art * 120) | 0, s.coupled ? 1 : 0, fmt.speedUnit()].join('|');
     if (key === lKey.v) return false;
     lKey.v = key;
     const g = L; g.clearRect(0, 0, W, H);
@@ -151,7 +151,7 @@ export function buildCab(T, { params: P, map }) {
     // speed
     g.textAlign = 'center'; g.fillStyle = '#f2f4f7'; g.font = '600 150px system-ui, sans-serif';
     g.fillText(String(mph), 150, 230);
-    g.fillStyle = '#8b94a0'; g.font = '500 26px system-ui, sans-serif'; g.fillText('mph', 150, 268);
+    g.fillStyle = '#8b94a0'; g.font = '500 26px system-ui, sans-serif'; g.fillText(fmt.speedUnit(), 150, 268);
     // rig, top-down, heading up, built from the real proportions; trailer swings by the articulation angle
     const sc = 11.2, cx = 420, top = 36, front = P.tractorFront, rear = front - P.tractorLength;
     const px = x => top + (front - x) * sc;                     // body x (forward) -> canvas y
@@ -179,7 +179,7 @@ export function buildCab(T, { params: P, map }) {
     g.beginPath(); g.roundRect(24, by, Math.max(8, bw * pct / 100), 20, 6); g.fill();
     g.fillStyle = '#f2f4f7'; g.font = '600 22px system-ui, sans-serif'; g.textAlign = 'left'; g.fillText(pct.toFixed(0) + '%', 24, by - 8);
     g.fillStyle = '#8b94a0'; g.font = '500 18px system-ui, sans-serif'; g.textAlign = 'right';
-    g.fillText(brake > 0.05 ? 'BRAKE' : regen > 0.02 ? 'REGEN' : 'POWER', 24 + bw, by - 8);
+    g.fillText(brake > 0.05 ? W_.brake : regen > 0.02 ? W_.regen : W_.power, 24 + bw, by - 8);
     const mid = 24 + bw / 2, ph = 8, py = by + 34;     // bipolar power bar: regen left, drive right
     g.fillStyle = '#1b2026'; g.fillRect(24, py, bw, ph);
     g.fillStyle = '#3ddc84'; g.fillRect(mid - regen * bw / 2, py, regen * bw / 2, ph);
@@ -196,12 +196,6 @@ export function buildCab(T, { params: P, map }) {
   const bb = r => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (const p of r) { a = Math.min(a, p[0]); c = Math.max(c, p[0]); b = Math.min(b, p[1]); d = Math.max(d, p[1]); } return [a, b, c, d]; };
   const roads = (map?.roads || []).map(r => ({ pts: r.pts, w: r.width || 7, box: bb(r.pts) }));
   const blds = (map?.buildings || []).filter(b => b.poly).map(b => ({ poly: b.poly, box: bb(b.poly) }));
-  // The same steps as the HUD's distance (ui.js miles), so the pill and this screen read alike.
-  const dist = d => {
-    if (d < 0.1 * MI) { const ft = d / FT, step = ft < 200 ? 10 : 50; return `${Math.max(10, Math.round(ft / step) * step).toLocaleString('en-US')} ft`; }
-    return d < 10 * MI ? `${(d / MI).toFixed(1)} mi` : `${Math.round(d / MI)} mi`;
-  };
-
   // Draws text on one line, cut with an ellipsis to fit maxW.
   const fit = (g, text, x, y, maxW) => {
     let s = text;
@@ -217,7 +211,7 @@ export function buildCab(T, { params: P, map }) {
     const man = nav?.man || null;
     const rem = nav?.rem ?? (tgt ? Math.hypot(tgt[0] - s.x, tgt[1] - s.y) : 0);
     const key = [(s.x * 0.5) | 0, (s.y * 0.5) | 0, (s.th * 60) | 0, z, route ? route.length : 0, route ? Math.round(route[route.length - 1][0]) : 0,
-      tgt ? tgt[0] | 0 : '', man ? (man.d / 10) | 0 : '', (rem / 10) | 0].join('|');
+      tgt ? tgt[0] | 0 : '', man ? (man.d / 10) | 0 : '', (rem / 10) | 0, fmt.speedUnit()].join('|');
     if (key === nKey.v) return false;
     nKey.v = key;
     const g = N, fx = Math.cos(s.th), fy = Math.sin(s.th), rx = -fy, ry = fx, cx = W / 2, cy = H * 0.68;
@@ -251,14 +245,14 @@ export function buildCab(T, { params: P, map }) {
       g.save(); g.translate(40, 32); g.strokeStyle = '#f2f4f7'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round';
       g.beginPath(); g.moveTo(0, 20); g.lineTo(0, -4); g.lineTo(man.dir * 20, -4); g.stroke();
       g.beginPath(); g.moveTo(man.dir * 20, -18); g.lineTo(man.dir * 34, -4); g.lineTo(man.dir * 20, 10); g.closePath(); g.fill(); g.restore();
-      g.font = '600 36px system-ui, sans-serif'; fit(g, dist(man.d), 92, 33, W - 92 - 20);
+      g.font = '600 36px system-ui, sans-serif'; fit(g, fmt.distance(man.d), 92, 33, W - 92 - 20);
     } else {
-      g.font = '600 30px system-ui, sans-serif'; fit(g, route || tgt ? 'Continue' : 'No route', 24, 33, W - 48);
+      g.font = '600 30px system-ui, sans-serif'; fit(g, route || tgt ? W_.continue : W_.noRoute, 24, 33, W - 48);
     }
     // bottom bar: distance left on the route; the objective's words stay on the HUD
     g.fillStyle = 'rgba(11,13,16,.92)'; g.fillRect(0, H - 52, W, 52);
     g.fillStyle = '#f2f4f7'; g.font = '500 24px system-ui, sans-serif'; g.textAlign = 'left';
-    if (tgt || route) fit(g, `${dist(rem)} to go`, 20, H - 26, W - 40);
+    if (tgt || route) fit(g, W_.toGo(fmt.distance(rem)), 20, H - 26, W - 40);
     return true;
   }
 

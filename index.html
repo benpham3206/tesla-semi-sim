@@ -27,8 +27,17 @@
 <link rel="apple-touch-startup-image" href="assets/brand/splash-iphone-2796x1290.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: landscape)">
 <link rel="apple-touch-startup-image" href="assets/brand/splash-ipad-2388x1668.png" media="(device-width: 1194px) and (device-height: 834px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
 <link rel="apple-touch-startup-image" href="assets/brand/splash-ipad-2732x2048.png" media="(device-width: 1366px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
+<!-- The whole module graph, so it downloads alongside three.js instead of one round trip per import level. The
+     import map must come first: a preloaded module that imports 'three' resolves the name when it is fetched. -->
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <link rel="modulepreload" href="vendor/three/three.module.min.js">
 <link rel="modulepreload" href="vendor/three/three.core.min.js">
+<link rel="modulepreload" href="ui.js">
+<link rel="modulepreload" href="world.js">
+<link rel="modulepreload" href="cab.js">
+<link rel="modulepreload" href="audio.js">
+<link rel="modulepreload" href="vendor/three/addons/objects/Sky.js">
+<link rel="modulepreload" href="vendor/three/addons/utils/BufferGeometryUtils.js">
 <title>Semi Sim</title>
 <script>
 // Offline install. Only from a web host: service workers do not run from file:.
@@ -486,10 +495,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 <script src="map.js"></script>
 <script src="sim.js"></script>
 <script src="missions.js"></script>
-<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 <script type="module">
 import * as T from 'three';
-import { createUI, T as words, settings } from './ui.js';
+import { createUI, T as words, settings, fmt } from './ui.js';
 import { buildWorld } from './world.js';
 import { buildCab } from './cab.js';
 import { createAudio } from './audio.js';
@@ -548,6 +556,7 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
+  if (!ui) return;   // still booting
   if (e.target.closest?.('dialog')) return;   // a sheet such as Settings keeps its own keys
   if (e.target instanceof HTMLButtonElement && (k === ' ' || k === 'enter')) return;
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
@@ -616,12 +625,14 @@ function toast(msg, ms = 2200) {
 }
 
 // ---------- Audio wiring (audio.js owns the sound) ----------
-const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS });
+const audio = createAudio({ canPlay: () => running && !portrait.matches && !document.hidden, button: $('snd'), toast, params: PARAMS, words });
 // ---------- end audio wiring ----------
 
 // ---------- Career UI (ui.js): board, brief, HUD, pause, results and the saved run ----------
 // ui.js owns each run from brief to results. These hooks are the only places it reaches into the loop, input and audio.
-const ui = createUI({
+// The board is built while the GPU compiles the scene's shaders, below; until then ui is null.
+let ui = null;
+const uiHooks = {
   Missions, Sim, map: GameMap,
   drive(run, fresh) {
     s = run.s; prev = snap(s); acc = 0; resetInput(); showGear();
@@ -641,7 +652,7 @@ const ui = createUI({
     else if (beat === 'complete') navigator.vibrate?.([60, 60, 60]);
     else if (beat === 'reward') navigator.vibrate?.(20);
   },
-});
+};
 $('creditsOpen').addEventListener('click', () => $('credits').showModal());
 $('creditsClose').addEventListener('click', () => $('credits').close());
 for (const id of ['settingsOpen', 'pauseSettings']) $(id).addEventListener('click', () => $('settings').showModal());
@@ -660,7 +671,7 @@ const TIER = !touchFirst ? { max: 1.75, min: 0.8, shadow: 2048 }
 let renderer;
 // MSAA stays on: nothing post-processes the frame, and tile GPUs resolve it cheaply.
 try { renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) {
-  ui.fatal(words.noWebGL); throw e;
+  (ui = createUI(uiHooks)).fatal(words.noWebGL); throw e;
 }
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIER.max));
@@ -734,7 +745,7 @@ const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
 // ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
-const cabInt = buildCab(T, { params: P, map: window.GameMap });
+const cabInt = buildCab(T, { params: P, map: window.GameMap, words: words.cab, fmt });
 cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
 const extCab = [cab, shield, sideWin];
 // nav feed for the right screen: the mission route, target and objective text from ui.js.
@@ -877,8 +888,10 @@ const adaptResolution = (() => {
 })();
 
 // ---------- Loop: fixed 60 Hz physics, interpolated rendering ----------
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, frames = 0;
 function frame(now) {
+  // The second frame starts once the first is on screen and the page answers input: tools/robust-probe.mjs reads it.
+  if (++frames === 2) performance.mark('first-frame');
   const dt = Math.min(0.25, (now - last) / 1000); last = now;
   readInput(dt);
   if (running && !portrait.matches) {
@@ -915,7 +928,10 @@ Object.defineProperties(window, { $: { get: () => $ }, s: { get: () => s }, rend
   ui: { get: () => ui }, cam: { get: () => cam }, cabInt: { get: () => cabInt }, navFeed: { get: () => navFeed }, tractor: { get: () => tractor } });
 // Compile every shader program before the first frame, in parallel off the main thread where the browser supports it,
 // so the first frame does not hold the start sheet on shader compiles. That frame then compiles only the shadow pass.
-await renderer.compileAsync(scene, cam);
+// The board is built while the GPU compiles: neither changes what the other produces.
+const compiled = renderer.compileAsync(scene, cam);
+ui = createUI(uiHooks);
+await compiled;
 last = performance.now();
 requestAnimationFrame(frame);
 </script>

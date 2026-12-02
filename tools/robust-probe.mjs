@@ -7,10 +7,15 @@
 //            in one frame, and the rendered camera must move evenly
 //   boot     first interactive frame over throttled 4G with a 4x CPU slowdown
 //   memory   heap and GPU object counts over three missions back to back
+//   offline  (--dir dist --headers) service worker installs, the network goes away, a reload still starts and drives a
+//            mission; CSP violations, response headers and cross-origin requests are recorded
+//   career   all nine missions back to back, driven by the mission bot through the real page; heap and GPU counts each one
+//   midloss  WebGL context lost and restored mid-mission by the bot; the mission must go on to completion
 //
-//   node tools/robust-probe.mjs [--dir <path>] [--only saves,context,...] [--shots <dir>]
+//   node tools/robust-probe.mjs [--dir <path>] [--headers] [--only saves,context,...] [--shots <dir>]
+// offline, career and midloss are not in the default set. --headers serves vercel.json's headers, as the host does.
 // Exits non-zero when a check fails. Timings come from SwiftShader on this machine, not from a phone.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -23,19 +28,22 @@ const require = createRequire(import.meta.url);   // honours NODE_PATH, where Pl
 const { chromium } = require('playwright');
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const args = process.argv.slice(2), opt = name => { const i = args.indexOf(name); return i < 0 ? null : args[i + 1]; };
-const DIR = resolve(opt('--dir') ?? ROOT), ONLY = (opt('--only') ?? 'saves,context,audio,pacing,boot,memory').split(',');
+const HEADERS = args.includes('--headers'), DIR = resolve(opt('--dir') ?? ROOT), ONLY = (opt('--only') ?? 'saves,context,audio,pacing,boot,memory').split(',');
 const SHOTS = opt('--shots');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg' };
 
+const RULES = HEADERS ? JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')).headers : [];
+const headersFor = path => Object.fromEntries(RULES.filter(r => new RegExp(`^${r.source}$`).test(path)).flatMap(r => r.headers.map(h => [h.key.toLowerCase(), h.value])));
 const server = createServer(async (req, res) => {
   const file = resolve(DIR, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
   try {
     if (!file.startsWith(DIR + sep)) throw new Error('outside root');
     const type = TYPES[extname(file)] || 'application/octet-stream', body = await readFile(file);
+    const extra = headersFor(new URL(req.url, 'http://x').pathname);
     // Text is gzipped, as the static host does, so transfer sizes and 4G timings match a deployed build.
-    if (/text|json|manifest/.test(type) && /gzip/.test(req.headers['accept-encoding'] ?? '')) res.writeHead(200, { 'content-type': type, 'content-encoding': 'gzip' }).end(gzipSync(body));
-    else res.writeHead(200, { 'content-type': type }).end(body);
+    if (/text|json|manifest/.test(type) && /gzip/.test(req.headers['accept-encoding'] ?? '')) res.writeHead(200, { ...extra, 'content-type': type, 'content-encoding': 'gzip' }).end(gzipSync(body));
+    else res.writeHead(200, { ...extra, 'content-type': type }).end(body);
   } catch { res.writeHead(404).end(); }
 });
 server.listen(0, '127.0.0.1'); await once(server, 'listening');
@@ -49,11 +57,15 @@ if (SHOTS) await mkdir(SHOTS, { recursive: true });
 
 async function open({ storage = {}, init = null, viewport = { width: 844, height: 390 }, reducedMotion = 'no-preference' } = {}) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion });
+  const csp = [];
+  await context.exposeFunction('__csp', v => csp.push(v));
+  await context.addInitScript(() => addEventListener('securitypolicyviolation', e => __csp(`${e.violatedDirective} ${e.blockedURI}`)));
   await context.addInitScript(entries => { if (!sessionStorage.seeded) { for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v); sessionStorage.seeded = 1; } }, storage);
   if (init) await context.addInitScript(init);
   const page = await context.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.csp = csp;
   await page.goto(URL_);
   await page.waitForFunction(() => window.ui?.screen === 'board' && document.getElementById('go').getBoundingClientRect().width > 0, null, { timeout: 60000 });
   return { page, context, errors };
@@ -223,11 +235,14 @@ async function boot() {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     let bytes = 0; cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; });
     await page.goto(URL_);
-    await page.waitForFunction(() => window.ui?.screen === 'board' && window.renderer?.info.render.frame > 0
+    // index.html marks 'first-frame' when the second frame starts: the first is on screen and input is answered.
+    // Polling from here is late by whatever long task holds the page, so the mark is the time; the poll is for scale.
+    await page.waitForFunction(() => window.ui?.screen === 'board' && performance.getEntriesByName('first-frame').length
       && document.getElementById('go').getBoundingClientRect().width > 0, null, { timeout: 120000, polling: 50 });
-    const ms = Math.round(await page.evaluate(() => performance.now())), kb = Math.round(bytes / 1024);
-    results.boot[name] = { firstInteractiveMs: ms, transferKB: kb };
-    check(true, `boot: first interactive frame at ${ms} ms, ${kb} KB over ${name}, CPU x4`);
+    const [ms, seen] = (await page.evaluate(() => [performance.getEntriesByName('first-frame')[0].startTime, performance.now()])).map(Math.round);
+    const kb = Math.round(bytes / 1024);
+    results.boot[name] = { firstInteractiveMs: ms, seenMs: seen, transferKB: kb };
+    check(true, `boot: first interactive frame at ${ms} ms (seen by the probe at ${seen} ms), ${kb} KB over ${name}, CPU x4`);
     await context.close();
   }
 }
@@ -266,7 +281,169 @@ async function memory() {
   await context.close();
 }
 
-const RUN = { saves, context: contextLoss, audio: audioCheck, pacing, boot, memory };
+
+// ---------- Mission bot, run through the real page ----------
+// tests/missions.test.js holds the scripted driver. It is loaded as text, so the probe cannot drift from it, and run
+// against the page's own Missions, Sim and map. Its inputs go through ui.step, so the real run, HUD, saves and
+// renderer all follow. Sim time is fast-forwarded in chunks; between chunks the real loop renders and streams chunks.
+const BOT_FILE = await readFile(join(ROOT, 'tests/missions.test.js'), 'utf8');
+const BOT_SRC = (BOT_FILE.split('// ---------- Runner')[0] + BOT_FILE.match(/function recover[\s\S]*?\n}\n/)[0])
+  .replace(/^#!.*$/m, '').replace(/^const Sim = .*$/m, '').replace("process.argv.includes('--trace')", 'false');
+async function installBot(page) {
+  await page.evaluate(src => {
+    const real = Missions.update; window.__ev = [];
+    Missions.update = (run, ...a) => { window.__run = run; const e = real.call(Missions, run, ...a); if (e?.length) window.__ev.push(...e); return e; };
+    window.__lib = new Function('Sim', 'Missions', 'MAP', src + '\nreturn { MANEUVERS, recover };')(Sim, Missions, GameMap);
+    window.__advance = (steps, until) => {
+      const run = window.__run, { MANEUVERS, recover } = window.__lib, bot = window.__bot;
+      for (let i = 0; i < steps && !run.done && !run.failed && ui.screen === 'drive' && run.s.time < until; i++) {
+        const st = Missions.step(run);
+        if (run.step !== bot.step) { bot.step = run.step; bot.m = {}; }
+        const input = bot.recover ? recover(bot, run.s) : MANEUVERS[st.kind](bot, run.s, run, st);
+        window.__ev.length = 0;
+        ui.step(input, 1 / 60);
+        for (const e of window.__ev) if (e.type === 'sim' && (e.id === 'collision' || e.id === 'jackknife') && !bot.recover)
+          bot.recover = { gear: run.s.gear > 0 ? -1 : 1, d0: null, tries: (bot.m.tries || 0) + 1 };
+      }
+      return { time: run.s.time, done: run.done, failed: run.failed, screen: ui.screen, collisions: run.s.collisions };
+    };
+  }, BOT_SRC);
+}
+// Starts the selected mission from the board and hands it to a fresh bot.
+async function botStart(page) {
+  await page.evaluate(() => { window.__run = null; window.__bot = { sd: 0, m: {}, step: 0 }; });
+  await drive(page);
+  await page.waitForFunction(() => window.__run, null, { timeout: 10000 });
+}
+// Drives until `until` sim seconds or the end of the run.
+async function botRun(page, { until = Infinity, chunk = 900, cap = 1800, between = null } = {}) {
+  for (;;) {
+    const r = await page.evaluate(([n, u]) => window.__advance(n, u), [chunk, until]);
+    if (r.done || r.failed || r.time >= until || r.time > cap || r.screen !== 'drive') return r;
+    if (between) await between(r);
+    await page.waitForTimeout(120);
+  }
+}
+const unlockAll = async page => {
+  await page.evaluate(() => localStorage.setItem('semi.career.v1', JSON.stringify({ missions: Object.fromEntries(Missions.LIST.map(m => [m.id, { stars: 1, bestScore: 1, bestTimeSec: 60 }])) })));
+  await page.reload();
+  await page.waitForFunction(() => window.ui?.screen === 'board', null, { timeout: 60000 });
+  await installBot(page);
+};
+
+// ---------- Offline start, headers and CSP ----------
+async function offline() {
+  check(HEADERS && existsSync(join(DIR, 'sw.js')), 'offline: needs --headers and a built dir (--dir dist)');
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, serviceWorkers: 'allow' });
+  const csp = [], errors = [], failed = [], foreign = [];
+  await context.exposeFunction('__csp', v => csp.push(v));
+  await context.addInitScript(() => addEventListener('securitypolicyviolation', e => __csp(`${e.violatedDirective} ${e.blockedURI}`)));
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('requestfailed', r => failed.push(r.url()));
+  page.on('request', r => { if (!r.url().startsWith(URL_) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) foreign.push(r.url()); });
+  const board = () => page.waitForFunction(() => window.ui?.screen === 'board' && document.getElementById('go').getBoundingClientRect().width > 0, null, { timeout: 60000 });
+  const first = await page.goto(URL_); await board();
+  const got = first.headers(), want = headersFor('/');
+  const missing = Object.keys(want).filter(k => got[k] !== want[k]);
+  check(!missing.length && Object.keys(want).length >= 5, `offline: ${Object.keys(want).length} vercel.json headers served on the page, ${missing.length} mismatched ${missing.join(',')}`);
+  const vendor = await context.request.get(URL_ + 'vendor/three/three.module.min.js');
+  check(/immutable/.test(vendor.headers()['cache-control'] ?? ''), `offline: vendor cache-control ${vendor.headers()['cache-control']}`);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload(); await board();   // the first page load is not controlled; this one is
+  const cache = await page.evaluate(async () => {
+    const keys = await caches.keys(), n = keys.length ? (await (await caches.open(keys[0])).keys()).length : 0;
+    return { keys, n, controlled: !!navigator.serviceWorker.controller };
+  });
+  check(cache.controlled && cache.n > 30, `offline: service worker controls the page, ${cache.n} files in ${cache.keys}`);
+  await context.setOffline(true);
+  const net = await page.evaluate(() => fetch('/__net_probe?' + Date.now()).then(() => 'online', () => 'offline'));
+  failed.length = 0; errors.length = 0;   // the probe's own failed fetch is not the game's
+  await page.reload(); await board(); await installBot(page);
+  check(net === 'offline', `offline: network really off (${net})`);
+  await botStart(page);
+  const r = await botRun(page, { until: 25 });
+  await page.waitForTimeout(2500);
+  const after = await page.evaluate(() => ({ screen: ui.screen, frame: renderer.info.render.frame, time: s.time, v: s.v, lost: renderer.getContext().isContextLost(),
+    controlled: !!navigator.serviceWorker.controller }));
+  results.offline = { headers: Object.keys(want), cache, net, mission: r, after, csp: [...csp], errors: [...errors], failed: [...failed], foreign: [...foreign] };
+  check(after.controlled && after.screen === 'drive' && after.time >= 25 && after.frame > 20, `offline: reload offline, mission driven to ${after.time.toFixed(1)} sim s, ${after.frame} frames`);
+  check(!csp.length && !errors.length && !failed.length, `offline: ${csp.length} CSP violations, ${errors.length} console or page errors, ${failed.length} failed requests ${[...csp, ...errors, ...failed].join('; ')}`);
+  check(!foreign.length, `offline: ${foreign.length} requests off origin ${foreign.join(' ')}`);
+  // Control: the listener and the policy do work. An inline script and a cross-origin fetch must both be blocked.
+  const before = csp.length;
+  await page.evaluate(() => { const el = document.createElement('script'); el.textContent = 'window.__inline = 1'; document.head.append(el); fetch('https://example.com/').catch(() => {}); });
+  await page.waitForTimeout(500);
+  const inline = await page.evaluate(() => window.__inline);
+  results.offline.control = { inlineRan: !!inline, violations: csp.slice(before) };
+  check(!inline && csp.length - before >= 2, `offline: control blocked (${csp.slice(before).join('; ')})`);
+  await context.close();
+}
+
+// ---------- Full career: all nine missions back to back ----------
+async function career() {
+  const { page, context, errors } = await open({ viewport: { width: 1280, height: 720 } });
+  const cdp = await context.newCDPSession(page);
+  await unlockAll(page);
+  const sample = async (label, extra = {}) => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+    const gpu = await page.evaluate(() => ({ ...renderer.info.memory, programs: renderer.info.programs.length, chunks: world.stats().chunks }));
+    return { label, heapMB: +(usedSize / 1048576).toFixed(1), ...gpu, ...extra };
+  };
+  const rows = [await sample('board')], count = await page.locator('.ui-mission').count();
+  let completed = 0;
+  for (let i = 0; i < count; i++) {
+    await page.locator('.ui-mission').nth(i).click();
+    await botStart(page);
+    let peak = 0;
+    const r = await botRun(page, { between: async () => { peak = Math.max(peak, await page.evaluate(() => renderer.info.memory.geometries)); } });
+    await page.waitForFunction(() => !['drive', 'ending'].includes(ui.screen), null, { timeout: 20000 });
+    completed += r.done ? 1 : 0;
+    rows.push(await sample(`mission ${i + 1}`, { simMin: +(r.time / 60).toFixed(1), done: r.done, hits: r.collisions, peakGeometries: peak }));
+    await page.click(r.done ? '#resMain' : '#resAlt');
+    await page.waitForFunction(() => ui.screen === 'board');
+  }
+  results.career = rows;
+  console.table(rows);
+  check(completed === count && count === 9, `career: ${completed} of ${count} missions completed through the page`);
+  const m = rows.slice(1), early = m.slice(0, 3), late = m.slice(-3);
+  const mx = (a, k) => Math.max(...a.map(r => r[k]));
+  check(mx(late, 'heapMB') <= mx(early, 'heapMB') * 1.15 + 2, `career: heap ${mx(early, 'heapMB')} MB (missions 1-3) -> ${mx(late, 'heapMB')} MB (missions 7-9), board ${rows[0].heapMB} MB`);
+  check(mx(late, 'textures') <= mx(early, 'textures') + 2 && mx(late, 'programs') <= mx(early, 'programs') + 2, `career: textures ${mx(early, 'textures')} -> ${mx(late, 'textures')}, programs ${mx(early, 'programs')} -> ${mx(late, 'programs')}`);
+  // Geometry counts follow the streamed chunks around the rig, so they move with the route, not with the mission number.
+  check(mx(late, 'geometries') <= mx(early, 'geometries') * 1.25 && mx(m, 'chunks') <= 60, `career: geometries ${mx(early, 'geometries')} -> ${mx(late, 'geometries')} (peak while driving ${mx(m, 'peakGeometries')}), chunks at most ${mx(m, 'chunks')}`);
+  check(!errors.length && !page.csp.length, `career: ${errors.length} errors, ${page.csp.length} CSP violations ${errors.join('; ')}`);
+  await context.close();
+}
+
+// ---------- WebGL context lost mid-mission ----------
+async function midLoss() {
+  const { page, context, errors } = await open();
+  await installBot(page);
+  await page.locator('.ui-mission').nth(0).click();
+  await botStart(page);
+  const half = await botRun(page, { until: 40 });
+  await page.evaluate(() => { window.__lose = renderer.getContext().getExtension('WEBGL_lose_context'); window.__lose.loseContext(); });
+  const lost = await page.evaluate(() => renderer.getContext().isContextLost());
+  // The mission keeps being driven while the context is gone: the sim and the loop must not depend on the GPU.
+  const during = await botRun(page, { until: half.time + 15 });
+  await page.evaluate(() => window.__lose.restoreContext());
+  await page.waitForFunction(() => !renderer.getContext().isContextLost(), null, { timeout: 10000 });
+  const frame1 = await page.evaluate(() => renderer.info.render.frame);
+  const end = await botRun(page);
+  await page.waitForTimeout(800);
+  const after = await page.evaluate(() => ({ screen: ui.screen, frame: renderer.info.render.frame, calls: renderer.info.render.calls, chunks: world.stats().active, lost: renderer.getContext().isContextLost() }));
+  results.midLoss = { half, lost, during, end, frame1, after, errors };
+  check(lost && during.time > half.time + 10 && !during.failed, `midloss: context lost at ${half.time.toFixed(0)} sim s; sim went on to ${during.time.toFixed(0)} s while it was gone`);
+  check(end.done && !end.failed, `midloss: mission completed at ${end.time.toFixed(0)} sim s after the restore (${end.collisions} collisions)`);
+  check(!after.lost && after.frame > frame1 && after.calls > 0, `midloss: rendering again (frames ${frame1} -> ${after.frame}, ${after.calls} draw calls, ${after.chunks} chunks, screen ${after.screen})`);
+  check(!errors.length, `midloss: ${errors.length} errors ${errors.join('; ')}`);
+  await context.close();
+}
+
+const RUN = { saves, context: contextLoss, audio: audioCheck, pacing, boot, memory, offline, career, midloss: midLoss };
 try { for (const name of ONLY) { console.log(`-- ${name}`); await RUN[name](); } }
 catch (e) { failures.push(e.message); console.error(e); }
 finally { await browser.close(); server.close(); }
