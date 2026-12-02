@@ -772,7 +772,7 @@ const front = wheels(tractor, P.wheelbase, 0.35);
 wheels(tractor, 0.7); wheels(tractor, -0.7);
 const trailer = makeTrailer(lamp);
 // ---- cab.js wiring: the 3D interior replaces the old DOM cab. Exterior cab, windscreen and side glass hide in the cab view. ----
-const cabInt = buildCab(T, { params: P, map: window.GameMap, words: words.cab, fmt });
+const cabInt = buildCab(T, { params: P, words: words.cab, fmt });
 cabInt.group.visible = false; body.add(cabInt.group, cabInt.mirrors);
 const extCab = [cab, shield, sideWin];
 // nav feed for the right screen: the mission route, target and objective text from ui.js.
@@ -910,6 +910,7 @@ function render(v, dt) {
   beacon.position.set(goal[0], elev(...goal) + 20, goal[1]);
   camAudio.dist = cam.position.distanceTo(_v.set(v.x, e + 2, v.y));
   camAudio.vr = cut ? 0 : (lastDist - camAudio.dist) / Math.max(dt, 1e-3); lastDist = camAudio.dist;   // positive while closing
+  if (view === 'Cab') cabInt.renderViews(renderer, scene, on => { for (const m of extCab) m.visible = on; });
   renderer.render(scene, cam);
 }
 

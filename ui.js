@@ -83,7 +83,10 @@ export const T = {
   },
   units: { mph: 'mph', kmh: 'km/h', ft: 'ft', mi: 'mi', m: 'm', km: 'km', lb: 'lb', kg: 'kg', 'kWh/mi': 'kWh/mi', 'kWh/km': 'kWh/km' },
   // Cab screens (cab.js) and sound toasts (audio.js)
-  cab: { brake: 'BRAKE', regen: 'REGEN', power: 'POWER', continue: 'Continue', noRoute: 'No route', toGo: d => `${d} to go` },
+  cab: { continue: 'Continue', noRoute: 'No route', toGo: d => `${d} to go`, supply: 'Supply', latch: 'Latch', locked: 'Locked', unlatched: 'Unlatched',
+    lightTest: 'Light Test', brakeTest: 'Brake Test', slide: 'Slide', hillHold: 'Hill Hold', active: 'Active', inactive: 'Inactive',
+    suspension: 'Suspension', standard: 'Standard', slipStart: 'Slip Start', disabled: 'Disabled', off: 'Off', tires: 'Tires', axles: 'Axles',
+    steer: 'Steer', frontDrive: 'Front Drive', rearDrive: 'Rear Drive', trailer: 'Trailer', ago: m => m < 1 ? 'just now' : `${m} min ago`, speedLimit: 'Speed limit', profile: 'Profile' },
   soundOn: 'Sound on', soundOff: 'Sound off', soundUnavailable: 'Sound unavailable', goodMark: 'Good',
   // Other screens
   rotateTitle: 'Rotate your phone', rotateText: 'Semi Sim plays in landscape.', noWebGL: 'This browser cannot start WebGL, which the 3D view needs.',
@@ -146,7 +149,7 @@ function valueText(value, unit) {
 }
 
 // What the cab screens read: speed and distances in the player's units, from the same code as the HUD.
-export const fmt = { speed: mps => Math.round(speedIn(Math.abs(mps))), speedUnit: () => T.units[settings.units], distance };
+export const fmt = { speed: mps => Math.round(speedIn(Math.abs(mps))), speedUnit: () => T.units[settings.units], distance, metric };
 
 // ---------- Motion: numbers roll by digit, words roll in place (Stageshow Count and Roll) ----------
 // Each digit column is a window over a strip of three decades, so a digit passing 9 rolls on into 0. Columns are keyed
@@ -611,7 +614,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
 
   function resetHud() {
     Object.assign(hud, {
-      t: 0, poll: 0, routePoll: 0, limitPoll: 0, route: [], target: null, aim: null, text: null, detailUntil: 0,
+      t: 0, poll: 0, routePoll: 0, limitPoll: 0, limit: null, route: [], target: null, aim: null, text: null, detailUntil: 0,
       timer: null, beat: null, eventWarn: null, battWarn: null, swingFor: 0, swingOff: 0, swing: 0,
       stoppedFor: 0, action: null, saveClock: 0, battery: -1, man: null, rem: null,
     });
@@ -706,8 +709,9 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
     if ((hud.limitPoll -= dt) <= 0) {
       hud.limitPoll = 0.25;
       const limit = limitAt(s.x, s.y);
+      hud.limit = limit === null ? null : metric() ? Math.round(limit / KMH / 10) * 10 : Math.round(limit / MPH / 5) * 5;
       show1(el['ui-limit'], limit !== null);
-      if (limit !== null) put(el['ui-limit-value'], 'text', metric() ? Math.round(limit / KMH / 10) * 10 : Math.round(limit / MPH / 5) * 5, v => { el['ui-limit-value'].textContent = v; });
+      if (limit !== null) put(el['ui-limit-value'], 'text', hud.limit, v => { el['ui-limit-value'].textContent = v; });
     }
 
     // The objective, its distance, progress and live section timer, polled at 10 Hz; the route at 2 Hz.
@@ -832,7 +836,7 @@ export function createUI({ Missions, Sim, map, drive, park, show, cue }) {
   return {
     step, frame, primary, pause, hitch, learn,
     target: () => screen === 'drive' ? hud.target : null,
-    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem } : null,
+    nav: () => screen === 'drive' ? { route: hud.route, target: hud.target, dest: hud.text || '', man: hud.man, rem: hud.rem, limit: hud.limit } : null,
     fatal(message) { brief.text(message); el.go.hidden = true; el.briefNote.hidden = true; },
     get screen() { return screen; },
   };
