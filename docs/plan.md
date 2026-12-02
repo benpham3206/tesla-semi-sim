@@ -51,16 +51,16 @@ The quality bar is an official Tesla release. The game must still never present 
 - [ ] **Robust state.** (`tools/robust-probe.mjs`)
   - [x] Saves are versioned with migrations.
   - [x] A corrupt save is detected and recovered without crashing.
-  - [x] A lost WebGL context restores.
+  - [x] A lost WebGL context restores, also mid-mission: the sim kept running and the mission completed.
   - [ ] Audio recovers after interruptions such as calls, Siri or another app. Passes in Chrome; iOS needs the owner's check.
 - [ ] **Performance.**
   - [x] 120 Hz ProMotion paced correctly (simulated 120 Hz vsync; owner to confirm on a ProMotion device).
   - [ ] First interactive frame under 3 s on a mid phone over 4G, measured. Measured 3.1-3.4 s (Fast 4G) and 5.5-5.9 s (Slow 4G) at 4x CPU in SwiftShader on a loaded machine.
   - [ ] No thermal throttling over a 20-minute mission on an iPhone (owner check).
-  - [ ] Memory stable over a full career run. Stable over two rounds of three missions, each driven briefly.
-- [ ] **Offline install.** A service worker caches the game so it launches from the home screen without network.
+  - [x] Memory stable over a full career run: all nine missions back to back through the page, bot-driven (`tools/robust-probe.mjs --only career`). Heap 17.8 MB after mission 1 and 19.0 after mission 9 (one 21.7 spike after mission 7, gone by mission 8); textures and programs flat at 9.
+- [x] **Offline install.** A service worker caches the game so it launches from the home screen without network. Proven in headless Chrome on `dist/`; not on iOS Safari.
 - [ ] **Device matrix.** iPhone, iPad, MacBook (Safari and Chrome) and Galaxy S24: touch, audio, frame time and layout signed off by the owner.
-- [ ] **Security.** A strict Content-Security-Policy and security headers in `vercel.json`. No third-party requests at runtime.
+- [x] **Security.** A strict Content-Security-Policy and security headers in `vercel.json`. No third-party requests at runtime. Served headers match `vercel.json`; 0 violations and 0 off-origin requests in a driven mission; a control inline script and cross-origin fetch were blocked.
 - [ ] **Credits and licences.** An in-game screen and `CREDITS.md` with OpenStreetMap (ODbL), elevation data, Three.js (MIT), each audio texture's licence and author, and the reference creators credited for inspiration.
 - [ ] **Accuracy.** `docs/fact-check.md` lists every real-world claim the game makes (specs, factory layout, procedures, grades, distances) with source and confidence.
 - [x] **Release assets.** Splash screen, app icons, Open Graph share image, a README hero GIF and screenshots, and a changelog.
