@@ -42,12 +42,13 @@ export function buildCab(T, { params: P, map }) {
     boxM(w, h, d, m, color) { parts.push({ geo: new T.BoxGeometry(w, h, d), color, m }); } }; };
   const matte = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
 
-  const LIGHT = '#b8b1a5', LIGHT2 = '#a39d92', DARK = '#16181b', TRIM = '#0d0e10', PILLAR = '#1b1d20', BEZEL = '#040506';
+  const LIGHT = '#b9bbbd', LIGHT2 = '#7d8084', DARK = '#2b2e32', TRIM = '#1e2023', PILLAR = '#6d7175', BEZEL = '#040506';
   const it = mk();
-  // Dash: long, low, flat, near-black, running the full cab width under the windshield.
-  it.box(0.72, 0.28, 2.44, 5.26, 1.84, 0, DARK);
+  // Dash: long, flat, near-black, running the full cab width under the windshield. Its top is the shelf the screens stand on.
+  const DASH = 2.33;
+  it.box(0.62, DASH - 1.6, 2.44, 5.43, (DASH + 1.6) / 2, 0, DARK);
   it.box(0.2, 0.55, 2.44, 5.7, 1.6, 0, TRIM);                       // lower cowl
-  it.box(0.4, 0.04, 2.44, 5.52, 2.0, 0, '#1d2024');                  // soft-touch top pad
+  it.box(0.62, 0.03, 2.44, 5.43, DASH + 0.015, 0, '#1d2024');        // soft-touch top pad
   it.box(2.6, 0.06, 2.4, 4.3, 1.1, 0, '#08080a');                    // rubber floor mat
   // A-pillars, thick, dark and swept back, with a light upper wall and headliner behind them.
   for (const z of [-1.1, 1.1]) it.box(0.22, 1.9, 0.24, 5.05, 2.95, z, PILLAR, 0.44);
@@ -67,20 +68,29 @@ export function buildCab(T, { params: P, map }) {
   // Steering column, two stalks, and the physical truck controls: hazard, trailer air supply, parking brake.
   it.box(0.4, 0.14, 0.14, 5.1, 1.98, 0, '#0b0c0e', -0.4);
   for (const [z, y] of [[-0.22, 2.17], [0.22, 2.08]]) it.box(0.03, 0.03, 0.18, 4.93, y, z, '#0b0c0e');
-  it.box(0.16, 0.1, 0.3, 5.36, 2.0, -0.96, '#121417', 0, 0.45);
-  it.box(0.02, 0.05, 0.05, 5.285, 2.04, -0.88, '#d8262b', 0, 0.45);
-  it.box(0.02, 0.05, 0.05, 5.33, 2.04, -0.97, '#c01f25', 0, 0.45);
-  it.box(0.02, 0.05, 0.05, 5.375, 2.04, -1.06, '#e0b020', 0, 0.45);
 
-  // Screens: near-4:3, about 16 in, on short pods either side of the wheel, toed in to the eye.
+  // Screens, as in the 2026 cab photos: two equal near-4:3 screens, about 16 in, toed in to the eye.
+  // The left one stands on the dash top on a short neck. The right one sits lower and further out on a pod
+  // that rises from the right console, with the physical truck controls under it: hazard, trailer air supply, parking brake.
   const SW = 0.36, SH = SW * H / W, up = new T.Vector3(0, 1, 0);
-  const screens = [-1, 1].map(side => {
-    const pos = new T.Vector3(5.3, 2.54, side * 0.47);   // high enough that phone touch controls never cover a screen
+  const screens = [[-0.5, DASH + 0.03 + SH / 2], [0.6, DASH - 0.02 + SH / 2]].map(([z, y]) => {
+    const pos = new T.Vector3(5.28, y, z);
     const q = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(eye, pos, up));
-    it.boxM(SW + 0.03, SH + 0.03, 0.03, new T.Matrix4().compose(pos.clone().addScaledVector(new T.Vector3(0, 0, -1).applyQuaternion(q), 0.02), q, new T.Vector3(1, 1, 1)), BEZEL);
-    it.box(0.1, 0.44, 0.14, pos.x + 0.06, 2.2, pos.z, '#0b0c0e');
-    return { pos: pos.addScaledVector(new T.Vector3(0, 0, 1).applyQuaternion(q), 0.001), q };
+    const back = new T.Vector3(0, 0, -1).applyQuaternion(q), down = new T.Vector3(0, -1, 0).applyQuaternion(q);
+    it.boxM(SW + 0.025, SH + 0.025, 0.03, new T.Matrix4().compose(pos.clone().addScaledVector(back, 0.02), q, new T.Vector3(1, 1, 1)), BEZEL);
+    if (z < 0) it.box(0.12, 0.05, 0.16, pos.x + 0.04, DASH + 0.025, z, DARK);                           // neck on the dash top
+    else {
+      const panel = pos.clone().addScaledVector(down, SH / 2 + 0.06).addScaledVector(back, 0.01);
+      it.boxM(0.24, 0.1, 0.05, new T.Matrix4().compose(panel, q, new T.Vector3(1, 1, 1)), DARK);          // control panel under the screen
+      [['#1c1e21', -0.075], ['#c4262b', 0], ['#e2b22a', 0.075]].forEach(([c, u]) =>                      // hazard, air supply, parking brake
+        it.boxM(0.05, 0.05, 0.02, new T.Matrix4().compose(panel.clone().addScaledVector(new T.Vector3(1, 0, 0).applyQuaternion(q), u).addScaledVector(back, -0.03), q, new T.Vector3(1, 1, 1)), c));
+      it.box(0.5, DASH - 1.2, 0.34, 5.18, (DASH + 1.2) / 2 - 0.08, 0.66, DARK);                             // pod rising from the console
+    }
+    return { pos: pos.addScaledVector(back, -0.001), q };
   });
+  // Right console beside the seat: cup holders and storage, low and dark.
+  it.box(1.1, 0.5, 0.32, 4.45, 1.4, 0.62, DARK);
+  it.box(0.9, 0.02, 0.26, 4.4, 1.66, 0.62, '#0b0c0e');
 
   const group = new T.Group();
   group.add(new T.Mesh(merge(it.parts), matte));
