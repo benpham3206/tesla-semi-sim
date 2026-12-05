@@ -627,8 +627,9 @@ function showGear() {
   $('gear').textContent = $('gearLabel').textContent = r ? 'R' : 'D';
   $('gear').classList.toggle('r', r); $('gearLabel').classList.toggle('r', r);
 }
+// Only a run being driven shifts: on the board or under pause, s is the saved run, and a shift there would change it.
 function toggleGear() {
-  if (!s) return;
+  if (!s || !running) return;
   if (Math.abs(s.v) > 0.3) return toast(words.stopToShift);
   s.gear = -s.gear;
   showGear();
@@ -987,9 +988,13 @@ document.addEventListener('visibilitychange', () => {
 for (const type of ['pageshow', 'focus']) addEventListener(type, () => audio.resume());
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => audio.resume(), true);
 { // touch controls wake on any touch and dim again 1.5 s after the last finger lifts
-  const pad = document.querySelector('.controls'); let held = 0, nap = 0;
-  pad.addEventListener('pointerdown', () => { held++; clearTimeout(nap); pad.classList.add('awake'); }, true);
-  const lift = () => { held = Math.max(0, held - 1); if (!held) nap = setTimeout(() => pad.classList.remove('awake'), 1500); };
+  // Count fingers by pointer id: a tap that lands elsewhere must not lift a finger still on a pedal.
+  const pad = document.querySelector('.controls'), held = new Set(); let nap = 0;
+  pad.addEventListener('pointerdown', e => { held.add(e.pointerId); clearTimeout(nap); pad.classList.add('awake'); }, true);
+  const lift = e => {
+    if (!held.delete(e.pointerId) || held.size) return;
+    nap = setTimeout(() => pad.classList.remove('awake'), 1500);
+  };
   addEventListener('pointerup', lift, true); addEventListener('pointercancel', lift, true);
 }
 resize();
