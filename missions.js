@@ -426,18 +426,19 @@
   // one-way start in from, a node whose traffic runs the same way (never the opposite carriageway, which would
   // invent a U-turn).
   function deadEnds(w, nodes, adj, oneWayNode) {
-    const indeg = new Array(nodes.length).fill(0);
-    adj.forEach(l => { for (let k = 0; k < l.length; k += 2) indeg[l[k]]++; });
+    const indeg = new Array(nodes.length).fill(0), near3 = nodes.map(() => []);
+    adj.forEach((l, u) => { for (let k = 0; k < l.length; k += 2) { indeg[l[k]]++; near3[u].push(l[k]); near3[l[k]].push(u); } });
     const links = [];
     for (let i = 0; i < nodes.length; i++) {
       const di = oneWayNode.get(i), out = adj[i].length / 2;
       const mode = di ? (out === 0 ? 'out' : indeg[i] === 0 ? 'in' : null) : out <= 1 ? 'both' : null;
       if (!mode) continue;
       const [x, y] = nodes[i], near = [];
-      // Nodes the end already reaches within three hops along its own road are not a gap.
+      // Nodes within three hops along its own road, either way, are not a gap. A one-way end has no arcs out,
+      // so following arcs alone left its own last points as candidates, and it linked back up its own road.
       const close = new Set([i]);
       for (let k = 0, frontier = [i]; k < 3; k++) {
-        frontier = frontier.flatMap(u => adj[u].filter((v, m) => m % 2 === 0 && !close.has(v)));
+        frontier = frontier.flatMap(u => near3[u].filter(v => !close.has(v)));
         frontier.forEach(v => close.add(v));
       }
       for (let j = 0; j < nodes.length; j++) {

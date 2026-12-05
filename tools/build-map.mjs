@@ -419,8 +419,8 @@ function simplifyIndices(pts, tol) {
   return keep;
 }
 
-// Even spacing along a polyline, keeping the ends.
-function resample(pts, step) {
+// Even spacing along a polyline, keeping the ends and every vertex `keep` names; spacing restarts there.
+function resample(pts, step, keep = () => false) {
   const out = [pts[0]];
   let carry = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -430,6 +430,7 @@ function resample(pts, step) {
       out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]);
     }
     carry = (carry + seg) % step;
+    if (i < pts.length - 1 && keep(pts[i])) { out.push(pts[i]); carry = 0; }
   }
   out.push(pts.at(-1));
   return out;
@@ -627,35 +628,130 @@ function speedOf(tags) {
   return (m ? +m[1] : CLASS_SPEED[tags.highway] ?? 30) * MPH;
 }
 
+const keyOf = p => `${p[0]},${p[1]}`;
+
 // Sample the DEM along a road, smooth it, then cap the grade, so the surface is drivable and the grades
-// stay near the real ones instead of following every bump in a 7 m elevation model.
-function roadProfile(pts, { smooth, maxGrade }) {
-  const dense = resample(pts, SAMPLE_STEP);
+// stay near the real ones instead of following every bump in a 7 m elevation model. `keep` names vertices
+// that must be samples; `pinOf` gives the height a sample must have, or null. Each pin's offset from the
+// smoothed profile fades to nothing over the smoothing length, or by the next pin, and the grade cap never
+// moves a pin.
+function roadProfile(pts, { smooth, maxGrade }, keep, pinOf = () => null) {
+  const dense = resample(pts, SAMPLE_STEP, keep);
   const z = dense.map(p => demXY(p[0], p[1]));
   const span = Math.max(1, Math.round(smooth / SAMPLE_STEP));
+  // Past either end the window reads the DEM straight on, along the chord of the last smoothing length. A
+  // window cut off at the end would lean into the road and lift or sink its end, so two roads that meet
+  // there would each end at a different height.
+  const last = dense.length - 1;
+  const beyond = (k) => {
+    const [a, b, d] = k < 0 ? [dense[0], dense[Math.min(last, span)], -k] : [dense[last], dense[Math.max(0, last - span)], k - last];
+    const len = dist(a, b) || 1;
+    return demXY(a[0] + (a[0] - b[0]) / len * d * SAMPLE_STEP, a[1] + (a[1] - b[1]) / len * d * SAMPLE_STEP);
+  };
   const smoothed = z.map((_, i) => {
     let sum = 0, n = 0;
-    for (let k = Math.max(0, i - span); k <= Math.min(z.length - 1, i + span); k++) {
+    for (let k = i - span; k <= i + span; k++) {
       const weight = 1 - Math.abs(k - i) / (span + 1);
-      sum += z[k] * weight; n += weight;
+      sum += (k < 0 || k > last ? beyond(k) : z[k]) * weight; n += weight;
     }
     return sum / n;
   });
-  for (let pass = 0; pass < 3; pass++) {               // clamp grade both ways until it settles
-    for (let i = 1; i < smoothed.length; i++) {
-      const limit = dist(dense[i - 1], dense[i]) * maxGrade;
-      smoothed[i] = Math.min(smoothed[i - 1] + limit, Math.max(smoothed[i - 1] - limit, smoothed[i]));
-    }
-    for (let i = smoothed.length - 2; i >= 0; i--) {
-      const limit = dist(dense[i], dense[i + 1]) * maxGrade;
-      smoothed[i] = Math.min(smoothed[i + 1] + limit, Math.max(smoothed[i + 1] - limit, smoothed[i]));
-    }
+
+  const pin = dense.map(pinOf);
+  const s = [0];
+  for (let i = 1; i < dense.length; i++) s[i] = s[i - 1] + dist(dense[i - 1], dense[i]);
+  const before = [], after = [];                       // nearest pin at or before, at or after each sample
+  for (let i = 0, prev = -1; i < dense.length; i++) { if (pin[i] != null) prev = i; before[i] = prev; }
+  for (let i = dense.length - 1, next = -1; i >= 0; i--) { if (pin[i] != null) next = i; after[i] = next; }
+  const offset = smoothed.map((v, i) => (pin[i] == null ? 0 : pin[i] - v));
+  for (let i = 0; i < dense.length; i++) {
+    if (pin[i] != null) { smoothed[i] = pin[i]; continue; }
+    const a = before[i], b = after[i];
+    const reach = Math.min(smooth, a >= 0 && b >= 0 ? s[b] - s[a] : Infinity);
+    if (a >= 0) smoothed[i] += offset[a] * Math.max(0, 1 - (s[i] - s[a]) / reach);
+    if (b >= 0) smoothed[i] += offset[b] * Math.max(0, 1 - (s[b] - s[i]) / reach);
+  }
+
+  // Clamp grade both ways until it settles. A pass can break a grade beside a pin it may not move, so a
+  // pinned road can need more passes than the three a free one does.
+  for (let pass = 0, moved = Infinity; pass < 200 && moved > 1e-6; pass++) {
+    moved = 0;
+    const clamp = (i, j) => {
+      if (pin[i] != null) return;
+      const limit = dist(dense[i], dense[j]) * maxGrade;
+      const v = Math.min(smoothed[j] + limit, Math.max(smoothed[j] - limit, smoothed[i]));
+      moved = Math.max(moved, Math.abs(v - smoothed[i]));
+      smoothed[i] = v;
+    };
+    for (let i = 1; i < smoothed.length; i++) clamp(i, i - 1);
+    for (let i = smoothed.length - 2; i >= 0; i--) clamp(i, i + 1);
   }
   return dense.map((p, i) => [p[0], p[1], smoothed[i]]);
 }
 
-function simplify3(pts) {
+// Roads that share a point meet there at one height. A sample on an apron takes the apron's height, because
+// a yard road crossing one is the apron. A node shared by two or more roads starts at the height the major
+// road has there, as the profile with only the aprons held gives it: the road with the longest smoothing,
+// the mean where several tie. A ramp meets its highway, a yard road its street. Two held points on one road
+// can then be closer than its grade cap allows, as where a road crosses both carriageways of a divided
+// highway, so the shared nodes are relaxed until every road can reach each held point from the last. Every
+// road is then profiled again with all of those points held.
+function profileRoads(roads, paved) {
+  const roadsAt = new Map();
+  roads.forEach((r, n) => { for (const p of r.raw) (roadsAt.get(keyOf(p)) || roadsAt.set(keyOf(p), new Set()).get(keyOf(p))).add(n); });
+  const shared = p => roadsAt.get(keyOf(p))?.size > 1;
+  const apronZ = p => paved.find(a => pointInPoly(p, a.poly))?.z ?? null;
+
+  const major = new Map();                             // key -> { smooth, heights } of the major road(s)
+  for (const r of roads) {
+    for (const p of roadProfile(r.raw, r.route, shared, apronZ)) {
+      if (!shared(p)) continue;
+      const m = major.get(keyOf(p));
+      if (!m || r.route.smooth > m.smooth) major.set(keyOf(p), { smooth: r.route.smooth, heights: [p[2]] });
+      else if (r.route.smooth === m.smooth) m.heights.push(p[2]);
+    }
+  }
+  const node = new Map([...major].map(([k, m]) => [k, m.heights.reduce((a, b) => a + b) / m.heights.length]));
+
+  // Each road's held points in order: a shared node, which may move, or an apron sample, which may not.
+  const chains = roads.map(r => {
+    const dense = resample(r.raw, SAMPLE_STEP, shared), held = [];
+    let s = 0;
+    dense.forEach((p, i) => {
+      if (i) s += dist(dense[i - 1], p);
+      const z = apronZ(p);
+      if (z != null) held.push({ s, z });
+      else if (shared(p)) held.push({ s, key: keyOf(p) });
+    });
+    return { grade: r.route.maxGrade, held };
+  });
+  const zOf = h => h.key ? node.get(h.key) : h.z;
+  for (let pass = 0, worst = Infinity; pass < 500 && worst > 1e-4; pass++) {
+    worst = 0;
+    for (const { grade, held } of chains) {
+      for (let i = 1; i < held.length; i++) {
+        const a = held[i - 1], b = held[i], d = zOf(b) - zOf(a);
+        const excess = Math.abs(d) - (b.s - a.s) * grade;
+        if (excess <= 0 || (!a.key && !b.key)) continue;
+        worst = Math.max(worst, excess);
+        const share = a.key && b.key ? excess / 2 : excess, toward = Math.sign(d);
+        if (a.key) node.set(a.key, node.get(a.key) + toward * share);
+        if (b.key) node.set(b.key, node.get(b.key) - toward * share);
+      }
+    }
+  }
+
+  const pinOf = p => apronZ(p) ?? node.get(keyOf(p)) ?? null;
+  for (const r of roads) {
+    r.pts = simplify3(roadProfile(r.raw, r.route, shared, pinOf), shared)
+      .map(p => [round(p[0]), round(p[1]), round(p[2], 2)]);
+    delete r.raw; delete r.route;
+  }
+}
+
+function simplify3(pts, keepPoint = () => false) {
   const keep = simplifyIndices(pts, SIMPLIFY_XY);
+  pts.forEach((p, i) => { if (keepPoint(p)) keep.add(i); });
   let s = 0;
   const profile = pts.map((p, i) => {
     if (i) s += dist(pts[i - 1], p);
@@ -728,12 +824,10 @@ async function build() {
         : built.length > 1 ? `${route.id}-${bearingLabel(b.pts)}` : route.id;
       const seen = (taken.get(stem) || 0) + 1;
       taken.set(stem, seen);
-      const pts = simplify3(roadProfile(b.pts, route));
-      grow(pts);
       roads.push({
         id: seen === 1 ? stem : `${stem}-${seen}`, name: route.name,
         width: laneWidth(b.tags), speed: speedOf(b.tags), oneway: !!b.oneway,
-        pts: pts.map(p => [round(p[0]), round(p[1]), round(p[2], 2)]),
+        raw: b.pts, route,                             // profiled once the aprons exist
       });
     });
     log(`  ${route.id}: ${built.length} road${built.length === 1 ? '' : 's'}, `
@@ -813,6 +907,10 @@ async function build() {
         .map(p => [round(p[0]), round(p[1])]),
     });
   }
+
+  // ---- road heights, now that the aprons they cross exist
+  profileRoads(roads, paved);
+  for (const r of roads) grow(r.pts);
 
   const docks = [];
   for (const spec of PLACES.docks) {
